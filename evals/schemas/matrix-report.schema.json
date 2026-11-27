@@ -3,7 +3,7 @@
   "$id": "https://github.com/demyanovvvv/universal-prompt-optimizer/evals/schemas/matrix-report.schema.json",
   "title": "Provider matrix report",
   "type": "object",
-  "required": ["schemaVersion", "mode", "modes", "providerCalls", "caseResults", "runs", "passed"],
+  "required": ["schemaVersion", "mode", "modes", "providerCalls", "input", "caseResults", "runs", "passed"],
   "$defs": {
     "caseResult": {
       "type": "object",
@@ -20,6 +20,11 @@
     "mode": {"const": "matrix"},
     "modes": {"const": ["OFF", "AUTO", "PREVIEW"]},
     "providerCalls": {"type": "integer", "minimum": 0},
+    "input": {
+      "type": "object",
+      "required": ["sha256"],
+      "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
     "caseResults": {"type": "array", "items": {"$ref": "#/$defs/caseResult"}},
     "runs": {"type": "object"},
     "passed": {"type": "boolean"}

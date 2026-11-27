@@ -18,24 +18,24 @@ Choose your agents, project/global scope, and automatic/native integration.
 Keep AUTO and Adaptive for everyday use. On Windows PowerShell:
 
 ```powershell
-py -3 install.py --agents opencode --auto
+py -3 install.py --agents omp --auto
 ```
 
 Python asks for scope and the project path in an interactive terminal. The full
 settings wizard is available through Git Bash. Project scope affects the selected
 project; global scope affects the current user. Restart your agent after installing.
 
-For an unattended OpenCode installation, specify the target explicitly:
+For an unattended OMP installation, specify the target explicitly:
 
 ```bash
-python install.py --agents opencode --auto --scope project --project /path/to/project --yes
+python install.py --agents omp --auto --scope project --project /path/to/project --yes
 ```
 
 Replace the path; use `py -3` instead of `python` on Windows. Use `--scope global`
 for the current user. See [installation options](README.md#installation) for
 multi-agent installation and dry-run commands.
 
-For OMP, replace `--agents opencode` with `--agents omp`, enable `--auto`, and restart OMP. `/prompt-optimizer status` inspects the extension; `/prompt-optimizer auto|preview|off` changes session-only behavior. See the [OMP guide](adapters/omp/README.md) for loading paths and PREVIEW limitations.
+In OMP, `/prompt-optimizer status` inspects the extension and `/prompt-optimizer auto|preview|off` changes session-only behavior. See the [OMP guide](adapters/omp/README.md) for loading paths and PREVIEW limitations. To install OpenCode instead, use `--agents opencode`.
 
 For DeepSeek Harness (`dsh`), install and start from the selected project:
 
@@ -134,11 +134,11 @@ dialog. Select Behavior, Scope, Quality gate, Unsupported model, and Save to.
 - **Project:** `.opencode/prompt-optimizer.json`.
 - **Global:** `~/.config/opencode/prompt-optimizer.json`.
 
-Session overrides can affect the effective value until reset. Environment overrides
-also affect configuration; consult [OpenCode configuration](adapters/opencode/README.md).
-
-Indicator states: `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, `◇ PO GENERIC`,
-and `! PO CONFIG` for invalid configuration. `*` indicates a session override.
+The native `/po-status` dialog shows local settings and configuration validity.
+The chip shows `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, or `! PO CONFIG`; `*`
+marks settings saved to Session in the TUI. For effective server overrides and
+model diagnostics, use `/prompt-optimizer status`. See [OpenCode configuration](adapters/opencode/README.md)
+for precedence and reset behavior.
 
 For instruction-based adapters, project `.prompt-optimizer.json` takes precedence
 over `~/.config/prompt-optimizer/config.json`. A typical shared config is:
@@ -183,9 +183,11 @@ python uninstall.py --scope project --project /path/to/project --yes
 ```
 
 Interactive alternatives are `bash ./uninstall.sh` and `py -3 uninstall.py`.
-For global removal, use `--scope global`. Removal cleans up managed package files,
-metadata, runtime state, and managed blocks while preserving unrelated content.
-Review dry-run output for the selected installation, then restart the agent.
+For global removal, use `--scope global`. Removal cleans up the managed package
+files recorded for the selected installation, plus metadata, runtime state, and
+managed blocks while preserving unrelated content; a same-named file that was
+never installed is not claimed. Review dry-run output for the selected
+installation, then restart the agent.
 
 ## 7. Troubleshoot
 

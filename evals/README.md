@@ -60,27 +60,45 @@ Two provider reports can be compared by stable fixture ID:
 python -B -m evals.compare baseline.json candidate.json \
   --min-quality-pass-rate 0.9 \
   --max-latency-increase 0.5 \
-  --max-cost-increase 0.2 \
   --run-mode AUTO \
+  --require-fixture-digest \
   --output evals/results/comparison.json
 ```
 
 The comparison fails if a previously passing case becomes failing or if the
 candidate quality pass rate falls below the selected threshold, reliability
-changes, latency/cost thresholds, or fixture digests change. Added and removed
-case IDs are reported as warnings and fail the comparison by default. Use
-`--allow-fixture-change` only when the fixture update is intentional.
-Matrix reports require `--run-mode` so comparisons never accidentally mix OFF,
-AUTO, and PREVIEW outcomes.
+changes, latency thresholds, a priced cost threshold, or an explicitly required
+fixture digest changes. Added and removed case IDs are reported as warnings and
+fail the comparison by default. Use `--allow-fixture-change` only when the
+fixture update is intentional; it does not excuse a missing digest.
 
-The manual real-provider workflow requires a validated baseline matrix artifact
-and the workflow run ID containing that artifact,
-compares the selected mode with quality/reliability/latency/cost gates, and
-uploads the comparison report. It is protected by the `provider-eval` environment;
-the normal CI workflow never receives provider credentials.
+Cost gates apply only where both reports contain a positive `metrics.cost`
+value. Every comparison reports `costCoverage` and `costUnavailable`, so absent,
+zero, or unpriced metrics are visible instead of silently passing a threshold.
+The default HTTP adapter does not fabricate prices and therefore cannot supply a
+price; for providers that emit real priced metrics, add `--require-cost-metrics`
+to make missing cost data fail. `--require-fixture-digest` requires a valid
+64-character `input.sha256` on both sides; the real workflow enables it so a
+baseline from a different fixture file cannot be compared by accident.
+
+Matrix comparisons require `--run-mode` and a valid `input.sha256` on both
+reports. `--allow-fixture-change` accepts a different digest, not a missing one.
+
+The manual real-provider workflow compiles the OMP runtime, verifies offline
+production shaping, requires a validated baseline matrix artifact and the
+workflow run ID containing that artifact, compares the selected mode with
+quality/reliability/latency gates and a matching fixture digest, and uploads the
+matrix and comparison reports even when a step fails. The credential destination
+is fixed in the workflow, or set by a repository administrator through
+`PROVIDER_EVAL_ENDPOINT`; a `workflow_dispatch` input cannot redirect the shared
+key. It is protected by the `provider-eval` environment; the normal CI workflow
+never receives provider credentials.
 The manual mock workflow produces the compatible `matrix.json` artifact. Use that
 artifact and its workflow run ID as the baseline inputs for a first real-provider
 comparison, or replace it with a reviewed baseline from a previous provider run.
+Both provider workflows and the CI evaluation jobs upload their reports with
+`if: always()` when a report file exists, so a failing run still exposes its
+matrix, baseline-gate, or comparison report.
 Each report also records whether strict coverage was enabled and the SHA-256 digest
 of the input JSONL bytes. This makes an uploaded artifact traceable to the exact
 fixture content without embedding that content in the report.
@@ -119,7 +137,44 @@ The optional provider envelope is:
 `evals/http_provider.py` contains an explicit OpenAI-compatible adapter. The
 caller supplies endpoint and API key; the harness does not read credentials from
 the environment or filesystem. Network evaluation is therefore opt-in and is
-not part of normal CI.
+not part of normal CI. The adapter returns only metrics the endpoint actually
+reports; it never invents token counts or prices, so a chat-completions response
+without priced usage yields no `cost`.
+
+## Real provider adapter and mode shaping
+
+`evals/openai_cli.py` is the explicit real adapter used by the workflow. Before
+each call it applies the same production OMP shaping that a host would inject:
+the compiled OMP runtime from `tsconfig.test.json` is driven offline with an
+isolated mock host context, the mode is selected through the runtime's own
+`/prompt-optimizer` command, and only the system message differs by mode. The
+fixture request remains the user message, unchanged. A missing compiled runtime
+or Node.js is a hard error, never a silent unshaped fallback. Compile the runtime
+before a real run:
+
+```bash
+npx tsc -p tsconfig.test.json
+```
+
+```bash
+# Inspect the exact shaped request without credentials or a network call
+echo '{"id":"one","model":"gpt-6-sol","request":"Keep this exact request","mode":"AUTO"}' \
+  | python -B evals/openai_cli.py --prepare-only
+# Verify OFF/AUTO/PREVIEW shaping and unchanged requests locally
+python -B evals/openai_cli.py --self-check
+```
+
+Offline shaping writes no host settings, makes no extra LLM request, and does not
+persist the fixture request. Each measured response trace records `request_shape`
+(mode, applied flag, system-prompt and runtime hashes) and `transport_bounds`.
+Those bounds mean a one-shot HTTP result is not evidence of native interactive
+PREVIEW approval or execution: the adapter measures the guidance a real PREVIEW
+turn would receive, while the interactive approval tool exists only inside the
+OMP host. Unsupported fixture models follow the production `skip` policy, so
+their modes intentionally carry no optimizer guidance. `OPENAI_ENDPOINT`
+remains a local opt-in (HTTPS, or localhost HTTP) for custom providers; CI uses a
+fixed or administrator-configured origin so a dispatch input cannot choose where
+the shared key is sent.
 
 Run the complete local mock matrix without network access:
 
@@ -163,8 +218,9 @@ events, required checks, token use, retries, and scope drift.
 measured runs. The caller injects the provider function; the helper never reads
 credentials or performs network requests. `OFF` and `AUTO` call the provider
 once per case. `PREVIEW` returns `approval_required` without calling the
-provider until `approve=True` is explicitly supplied. CI continues to use the
-deterministic runner and does not make provider calls.
+provider until `approve=True` is explicitly supplied, and an unapproved run is
+reported as not passed (CLI exit 1) because nothing was measured. CI continues
+to use the deterministic runner and does not make provider calls.
 
 For a local executable adapter, the provider command receives one JSON object
 on stdin and must emit one JSON value on stdout. Everything after
@@ -193,8 +249,9 @@ Every successful or failed report includes a `summary` object with `cases`,
 `measured`, `approvalRequired`, and `failed` counts. Preflight failures use
 zero counts because no cases were executed.
 `MATRIX` runs OFF, AUTO, and PREVIEW and joins their results by fixture ID in a
-single report. Without `--approve`, PREVIEW entries remain `approval_required`
-and make no provider calls; `--approve` explicitly enables those calls.
+single report. Without `--approve`, PREVIEW entries remain `approval_required`,
+make no provider calls, and keep the whole matrix not passed (CLI exit 1) because
+the PREVIEW mode is unmeasured; `--approve` explicitly enables those calls.
 Use repeatable `--case ID` options before `--provider` to run only selected
 fixtures. Unknown IDs and malformed JSONL entries fail before provider calls;
 reports record the requested IDs and selected count. The input digest continues

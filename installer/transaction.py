@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +67,10 @@ class InstallTransaction:
                 continue
             content, mode = snapshot
             atomic_write_bytes(path, content)
+            # Recreating a deleted file must bring back its permission bits, not
+            # the private mode of the temporary write. Mask out the file-type bits
+            # so the call stays portable (Windows applies only the read-only bit).
+            os.chmod(path, stat.S_IMODE(mode))
         self._directory_cleanup_pending = True
         if not self.defer_directory_cleanup:
             self.prune_created_directories()

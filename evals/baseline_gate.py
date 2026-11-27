@@ -72,13 +72,7 @@ def evaluate(baseline_path: Path, candidate_path: Path) -> dict:
     candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
     candidate_normalized = normalize_matrix(candidate)
     rebuilt = to_matrix_report(baseline)
-    baseline_digest = (rebuilt.get("input") or {}).get("sha256")
-    candidate_digest = (candidate.get("input") or {}).get("sha256")
     failure_reasons: list[str] = []
-    if baseline_digest and candidate_digest and baseline_digest != candidate_digest:
-        failure_reasons.append(
-            "fixture digest changed: update evals/baselines/matrix.json when fixtures change intentionally"
-        )
     recomputed = baseline_fingerprint(baseline)
     if baseline.get("fingerprint") != recomputed:
         failure_reasons.append("baseline fingerprint does not match its contents; regenerate the baseline")

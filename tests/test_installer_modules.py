@@ -1,6 +1,8 @@
 import tempfile
 import unittest
 import json
+import os
+import stat
 from pathlib import Path
 
 from installer import catalog, filesystem, transaction
@@ -77,6 +79,31 @@ class InstallerModuleTests(unittest.TestCase):
                 active.rollback()
 
             self.assertFalse((root / "nested").exists())
+
+    def test_failed_transaction_restores_deleted_file_mode(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            target = root / "managed.txt"
+            target.write_text("saved content", encoding="utf-8")
+            if os.name != "nt":
+                target.chmod(0o640)
+            saved_mode = stat.S_IMODE(target.stat().st_mode)
+            plan = InstallPlan((
+                Operation("delete_owned_file", target),
+                Operation("merge", root / "broken.json", content=b"not json"),
+            ))
+
+            with self.assertRaises(ValueError):
+                execute_plan(plan, source_root=ROOT)
+
+            # The deletion rolled back: content and permission bits are intact.
+            self.assertEqual(target.read_text(encoding="utf-8"), "saved content")
+            restored_mode = stat.S_IMODE(target.stat().st_mode)
+            if os.name == "nt":
+                # Windows exposes only the read-only bit through chmod.
+                self.assertTrue(restored_mode & stat.S_IWRITE)
+            else:
+                self.assertEqual(restored_mode, saved_mode)
 
     def test_install_planner_is_pure_and_covers_standalone_routing_asset(self):
         manifest = catalog.load_catalog(ROOT)

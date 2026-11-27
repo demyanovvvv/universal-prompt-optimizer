@@ -151,12 +151,12 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
   const sessions = new Map<string, RuntimeSession>()
   const turns = new TurnStore()
   const loadSettings = () => resolveSettings(projectRoot, options)
-  const getSession = (sessionID: string): RuntimeSession => {
-    const current = sessions.get(sessionID)
-    const external = loadSessionSettings(sessionID.replace(/^prompt-optimizer\/session\//, ""))
-    if (current) return { ...current, state: { ...current.state, override: { ...external, ...current.state.override } } }
-    return { state: { userPromptCount: 0, active: false, metrics: emptyMetrics(), override: external } }
-  }
+  const getSession = (key: string): RuntimeSession =>
+    sessions.get(key) ?? { state: { userPromptCount: 0, active: false, metrics: emptyMetrics() } }
+  const effectiveOverride = (sessionID: string, state: SessionState): SessionOverride => ({
+    ...loadSessionSettings(sessionID),
+    ...state.override,
+  })
   const touchSession = (key: string, session: RuntimeSession): void => {
     session.state.lastSeenAt = Date.now()
     sessions.set(key, session)
@@ -165,7 +165,8 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
 
   return {
     "chat.message": async (input: any, output: any) => {
-      const key = stateKey(sessionIDOf(input.sessionID))
+      const sessionID = sessionIDOf(input.sessionID)
+      const key = stateKey(sessionID)
       const current = getSession(key)
       const stored = current.state
       const messageID = typeof input.messageID === "string" ? input.messageID : undefined
@@ -173,21 +174,23 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
       const priorCount = stored.userPromptCount
       const prompt = promptText({ message: output?.message, parts: output?.parts })
       const settings = loadSettings()
-      const effectiveBehavior = settings.invalidConfig ? "off" : stored.override?.behavior ?? settings.behavior
-      const effectiveScope = stored.override?.scope ?? settings.scope
+      const override = effectiveOverride(sessionID, stored)
+      const effectiveBehavior = settings.invalidConfig ? "off" : override.behavior ?? settings.behavior
+      const effectiveScope = override.scope ?? settings.scope
       const inScope = effectiveScope === "all" || (effectiveScope === "first" && priorCount === 0)
       const next = mergeState(stored, {
         candidateUserPromptCount: priorCount + 1,
         active: effectiveBehavior !== "off" && inScope,
-         lastSeenAt: Date.now(),
-         pendingPromptHash: prompt ? hashPrompt(prompt) : undefined,
-       })
-       if (prompt && next.active) turns.admit(key, { messageID, prompt })
-       touchSession(key, { state: next })
+        lastSeenAt: Date.now(),
+        pendingPromptHash: prompt ? hashPrompt(prompt) : undefined,
+      })
+      if (prompt && next.active) turns.admit(key, { messageID, prompt })
+      touchSession(key, { state: next })
     },
 
     "experimental.chat.system.transform": async (input: any, output: any) => {
-      const key = stateKey(sessionIDOf(input.sessionID))
+      const sessionID = sessionIDOf(input.sessionID)
+      const key = stateKey(sessionID)
       const current = getSession(key)
       const stored = current.state
       const pending = turns.resolve(key)
@@ -199,13 +202,11 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
       if (pending?.messageID && stored.lastProcessedEventId === pending.messageID) return
 
       const settings = loadSettings()
+      const override = effectiveOverride(sessionID, stored)
       const effectiveSettings: Settings = {
         ...settings,
-        ...stored.override,
-        behavior: settings.invalidConfig ? "off" : stored.override?.behavior ?? settings.behavior,
-        scope: stored.override?.scope ?? settings.scope,
-        qualityGate: stored.override?.qualityGate ?? settings.qualityGate,
-        unsupportedModel: stored.override?.unsupportedModel ?? settings.unsupportedModel,
+        ...override,
+        behavior: settings.invalidConfig ? "off" : override.behavior ?? settings.behavior,
       }
       if (effectiveSettings.behavior === "off") {
         turns.clear(key)
@@ -220,8 +221,8 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
         providerID: String(input.model?.providerID ?? ""),
         modelID: String(input.model?.id ?? input.model?.modelID ?? ""),
       }
-      const resolution = stored.override?.profile && stored.override.profile !== "auto" && stored.override.profile !== "generic"
-        ? { profile: stored.override.profile, confidence: "high" as const, source: "exact-id" as const, modelID: model.modelID }
+      const resolution = override.profile && override.profile !== "auto" && override.profile !== "generic"
+        ? { profile: override.profile, confidence: "high" as const, source: "exact-id" as const, modelID: model.modelID }
         : resolveModel(model.providerID, model.modelID)
       const profile = resolution.profile
       const task = classifyTask(prompt)
@@ -232,7 +233,7 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
           scopeEligible,
           model,
           profile,
-          sessionOverride: stored.override,
+          sessionOverride: override,
           taskType: task.type,
           risk: task.risk,
           executionIntent: task.executionIntent,
@@ -275,17 +276,18 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
 
     "command.execute.before": async (input: any, output: any) => {
       const command = String(input.command ?? "").replace(/^\/+/, "").toLowerCase()
-      if (command !== "prompt-optimizer" && command !== "po" && command !== "po-status") return
-      const key = stateKey(sessionIDOf(input.sessionID))
+      if (command !== "prompt-optimizer") return
+      const sessionID = sessionIDOf(input.sessionID)
+      const key = stateKey(sessionID)
       const current = getSession(key)
       const argument = String(input.arguments ?? "").trim().toLowerCase()
       const tokens = argument.split(/\s+/).filter(Boolean)
-      const operation = command === "po-status" ? "status" : tokens[0] ?? "status"
+      const operation = tokens[0] ?? "status"
       const override: SessionOverride = { ...(current.state.override ?? {}) }
       if (operation === "reset") {
         current.state.override = undefined
         turns.clear(key)
-        clearSessionSettings(sessionIDOf(input.sessionID))
+        clearSessionSettings(sessionID)
       }
       else if (operation === "on" || operation === "auto") override.behavior = "auto"
       else if (operation === "off") {
@@ -299,12 +301,19 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
       if (operation !== "status" && operation !== "explain" && operation !== "reset") current.state.override = override
       if (operation === "status") {
         const model = current.state.lastModel ? { providerID: current.state.lastModel.providerID, id: current.state.lastModel.modelID } : undefined
-        output.parts.push({ type: "text", text: statusText(resolveSettings(projectRoot, { ...options, ...current.state.override }), current.state, model) })
+        const settings = loadSettings()
+        const active = settings.invalidConfig ? {} : effectiveOverride(sessionID, current.state)
+        const sources = { ...settings.sources }
+        if (active.behavior) sources.behavior = "session"
+        if (active.scope) sources.scope = "session"
+        if (active.qualityGate) sources.qualityGate = "session"
+        if (active.unsupportedModel) sources.unsupportedModel = "session"
+        output.parts.push({ type: "text", text: statusText({ ...settings, ...active, sources }, current.state, model) })
       } else if (operation === "explain") {
         const decision = current.state.lastDecision
         output.parts.push({ type: "text", text: decision ? `Prompt Optimizer decision\n\nAction: ${decision.action.toUpperCase()}\nProfile: ${decision.profile.toUpperCase()}\nGate: ${(decision.gate ?? "not selected").toUpperCase()}\nReason: ${decision.reason}` : "Prompt Optimizer has no decision for this session yet." })
       } else {
-        sessions.set(key, current)
+        touchSession(key, current)
         output.parts.push({ type: "text", text: `Prompt Optimizer session override: ${operation}. Persistent configuration was not changed.` })
       }
     },

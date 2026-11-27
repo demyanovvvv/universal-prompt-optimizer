@@ -92,6 +92,18 @@ class ReportContractTests(unittest.TestCase):
         self.assertEqual(report["providerCalls"], 3)
         self.assertTrue(report["passed"])
         self.assertTrue(report["caseResults"][0]["results"]["AUTO"]["quality"]["passed"])
+
+    def test_saved_matrix_requires_fixture_digest(self):
+        report = {
+            "schemaVersion": 1, "mode": "matrix", "modes": ["OFF", "AUTO", "PREVIEW"],
+            "providerCalls": 0, "caseResults": [], "runs": {}, "passed": False,
+        }
+        self.assertIn("input.sha256 must be a 64-character lowercase hex digest", validate_report(report, "matrix"))
+        report["input"] = {"sha256": "z" * 64}
+        self.assertTrue(validate_report(report, "matrix"))
+        report["input"] = {"sha256": "a" * 64}
+        self.assertEqual(validate_report(report, "matrix"), [])
+
     def test_provider_report_contract_accepts_measured_quality_result(self):
         report = {
             "schemaVersion": 1,
@@ -262,10 +274,12 @@ class ReportContractTests(unittest.TestCase):
     def test_compare_reports_can_compare_matrix_results_for_selected_mode(self):
         baseline = {
             "mode": "matrix",
+            "input": {"sha256": "a" * 64},
             "caseResults": [{"id": "one", "results": {"AUTO": {"quality": {"passed": True}}}}],
         }
         candidate = {
             "mode": "matrix",
+            "input": {"sha256": "a" * 64},
             "caseResults": [{"id": "one", "results": {"AUTO": {"quality": {"passed": False}}}}],
         }
 
@@ -273,6 +287,10 @@ class ReportContractTests(unittest.TestCase):
 
         self.assertFalse(comparison["passed"])
         self.assertEqual(comparison["regressions"], ["one"])
+        candidate.pop("input")
+        comparison = compare_reports(baseline, candidate, run_mode="AUTO", allow_fixture_change=True)
+        self.assertFalse(comparison["passed"])
+        self.assertTrue(any("candidate fixture digest" in error for error in comparison["errors"]))
 
     def test_compare_cli_returns_failure_for_quality_regression_and_writes_report(self):
         root = Path(__file__).resolve().parents[1]
@@ -316,6 +334,98 @@ class ReportContractTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "run_mode"):
             compare_reports(report, report)
+
+    def test_compare_reports_reports_unavailable_cost_without_strict_gate(self):
+        baseline = {
+            "caseResults": [
+                {"id": "one", "quality": {"passed": True}, "metrics": {"cost": 0.0}},
+                {"id": "two", "quality": {"passed": True}},
+            ]
+        }
+        candidate = {
+            "caseResults": [
+                {"id": "one", "quality": {"passed": True}, "metrics": {"cost": 0.0}},
+                {"id": "two", "quality": {"passed": True}},
+            ]
+        }
+
+        comparison = compare_reports(baseline, candidate, max_cost_increase=0.1)
+
+        self.assertTrue(comparison["passed"])
+        self.assertEqual(comparison["costRegressions"], [])
+        self.assertEqual(comparison["costUnavailable"], ["one", "two"])
+        self.assertEqual(comparison["costCoverage"]["compared"], 0)
+        self.assertEqual(comparison["costCoverage"]["baselineAvailable"], 0)
+
+    def test_compare_reports_strict_cost_gate_fails_missing_or_zero_baseline(self):
+        baseline = {
+            "caseResults": [
+                {"id": "zero", "quality": {"passed": True}, "metrics": {"cost": 0.0}},
+                {"id": "priced", "quality": {"passed": True}, "metrics": {"cost": 1.0}},
+            ]
+        }
+        candidate = {
+            "caseResults": [
+                {"id": "zero", "quality": {"passed": True}, "metrics": {"cost": 0.5}},
+                {"id": "priced", "quality": {"passed": True}, "metrics": {"cost": 1.1}},
+            ]
+        }
+
+        comparison = compare_reports(baseline, candidate, require_cost_metrics=True)
+
+        self.assertFalse(comparison["passed"])
+        self.assertEqual(comparison["costRegressions"], [])
+        self.assertEqual(comparison["costUnavailable"], ["zero"])
+        self.assertTrue(any("cost metrics unavailable" in error for error in comparison["errors"]))
+        self.assertEqual(comparison["costCoverage"]["compared"], 1)
+        self.assertTrue(comparison["costCoverage"]["strict"])
+
+    def test_compare_reports_compares_positive_cost_under_strict_gate(self):
+        baseline = {"caseResults": [{"id": "one", "quality": {"passed": True}, "metrics": {"cost": 1.0}}]}
+        candidate = {"caseResults": [{"id": "one", "quality": {"passed": True}, "metrics": {"cost": 1.5}}]}
+
+        comparison = compare_reports(
+            baseline,
+            candidate,
+            max_cost_increase=0.2,
+            require_cost_metrics=True,
+        )
+
+        self.assertFalse(comparison["passed"])
+        self.assertEqual(comparison["costRegressions"], ["one"])
+        self.assertEqual(comparison["costUnavailable"], [])
+        self.assertEqual(comparison["errors"], [])
+
+    def test_compare_reports_requires_valid_matching_fixture_digest_when_strict(self):
+        digest = "a" * 64
+        report = {"input": {"sha256": digest}, "caseResults": [{"id": "one", "quality": {"passed": True}}]}
+        other = {"input": {"sha256": "b" * 64}, "caseResults": [{"id": "one", "quality": {"passed": True}}]}
+
+        self.assertTrue(compare_reports(report, report, require_fixture_digest=True)["passed"])
+        invalid = compare_reports(
+            {"caseResults": [{"id": "one", "quality": {"passed": True}}]},
+            report,
+            require_fixture_digest=True,
+        )
+        self.assertFalse(invalid["passed"])
+        self.assertTrue(any("baseline fixture digest" in error for error in invalid["errors"]))
+        changed = compare_reports(report, other, require_fixture_digest=True)
+        self.assertFalse(changed["passed"])
+        self.assertTrue(any("fixture digest changed" in error for error in changed["errors"]))
+        overridden = compare_reports(
+            report,
+            other,
+            require_fixture_digest=True,
+            allow_fixture_change=True,
+        )
+        self.assertTrue(overridden["passed"])
+        still_missing = compare_reports(
+            {"caseResults": [{"id": "one", "quality": {"passed": True}}]},
+            other,
+            require_fixture_digest=True,
+            allow_fixture_change=True,
+        )
+        self.assertFalse(still_missing["passed"])
 
     def test_baseline_gate_report_contract(self):
         valid = {

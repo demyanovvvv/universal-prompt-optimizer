@@ -34,7 +34,7 @@ and lower total tokens per completed task. No separate optimizer LLM call is req
 
 ## Supported agents
 
-OpenCode, OMP (Oh My Pi), Pi, DeepSeek Harness, Gemini CLI, Cursor, Claude Code, OpenAI Codex,
+OMP (Oh My Pi), OpenCode, Pi, DeepSeek Harness, Gemini CLI, Cursor, Claude Code, OpenAI Codex,
 GitHub Copilot CLI, and Windsurf. Native model visibility and PREVIEW capabilities vary by adapter;
 see the [compatibility matrix](COMPATIBILITY.md).
 
@@ -63,10 +63,10 @@ chmod +x install.sh verify.sh
 ./verify.sh --ru      # optional package self-check
 ```
 
-On Windows PowerShell, run `py -3 install.py --agents opencode --auto` from the
-release folder. Choose project or global scope, then restart the agent. In the
-Bash wizard, choose your agents, enable automatic/native integration, and keep
-AUTO + Adaptive for everyday use.
+On Windows PowerShell, run `py -3 install.py --agents omp --auto` from the
+release folder. Choose project or global scope, then restart OMP. In the Bash
+wizard, choose `omp` and enable native integration. Other agents can be selected
+the same way.
 
 ### First task
 
@@ -75,6 +75,9 @@ With automatic integration enabled, send an ordinary request:
 ```text
 Fix the failing login test. Preserve the public API and run the relevant tests.
 ```
+
+In OMP, `/prompt-optimizer status` inspects the extension and
+`/prompt-optimizer auto|preview|off` changes the mode for the current session.
 
 In OpenCode, use `/prompt-only <task>` to obtain a reusable prompt without
 executing the task, or `/prompt <task>` for manual optimization and execution.
@@ -166,9 +169,9 @@ under `.opencode/plugins/prompt-optimizer-tui/`, and registers the latter in
 `.opencode/tui.json`. Global installation uses the corresponding paths under
 `~/.config/opencode/`.
 
-- `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, and `◇ PO GENERIC` are compact,
-  color-coded indicators. `! PO CONFIG` marks an invalid configuration and the
-  safe OFF fallback. A trailing `*` marks a session override.
+- The local TUI chip shows `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, or
+  `! PO CONFIG` for an invalid configuration and safe OFF fallback. A trailing
+  `*` marks settings saved to the Session target in the TUI.
 - `/prompt-optimizer status` shows resolved settings and privacy-safe counters.
 - `/prompt-optimizer explain` shows the latest action and reason without prompt
   text or hidden reasoning.
@@ -255,9 +258,13 @@ On Windows use `py -3 install.py --scope global` to update and
 `py -3 uninstall.py --scope global` to remove. Add `--lang ru` for Russian output.
 Uninstall removes modified package-owned files, registrations, managed blocks,
 installer backups, runtime state/locks, metadata and empty installation directories.
-Unrelated files, hooks, JSON fields and text outside managed blocks are preserved.
-Files created by the installer that contain only JSON scaffolding are removed;
-pre-existing shared configuration files are retained. Repeated removal is safe.
+Only files recorded in the inventory for the selected installation are removed
+after edits; a same-named file that was never installed is retained, and a legacy
+install without metadata is cleaned only where a byte-identical package copy or
+the TUI ownership marker establishes ownership. Unrelated files, hooks, JSON
+fields and text outside managed blocks are preserved. Files created by the
+installer that contain only JSON scaffolding are removed; pre-existing shared
+configuration files are retained. Repeated removal is safe.
 
 ### Normal installation — no flags
 
@@ -368,12 +375,17 @@ On Windows, `install.ru.py` is a localized direct entry point to the same API.
 ```
 
 Uninstall removes installer-owned files even when their contents were edited,
-including installer backups. Managed Markdown blocks and hook entries are
-removed without deleting surrounding user content or unrelated JSON fields.
-Ambiguous pre-existing config containers such as a version-only `settings.json`
-are retained. The OpenCode TUI copy carries a local ownership marker so uninstall
-does not claim a pre-existing plugin at the same conventional path. Re-running
-install updates managed files to the current package version.
+including installer backups. Only artifacts recorded in the installation
+inventory for the selected scope are claimed: a same-named file that was never
+installed (for example an unrelated project Windsurf rule) is left alone. A
+legacy install without metadata is cleaned only where a byte-identical package
+copy or the TUI ownership marker establishes ownership. Managed Markdown blocks
+and hook entries are removed without deleting surrounding user content or
+unrelated JSON fields. Ambiguous pre-existing config containers such as a
+version-only `settings.json` are retained. The OpenCode TUI copy carries a local
+ownership marker so uninstall does not claim a pre-existing plugin at the same
+conventional path. Re-running install updates managed files to the current
+package version.
 
 ### Development checks
 

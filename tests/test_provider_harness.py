@@ -307,7 +307,7 @@ class ProviderHarnessTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(report["providerCalls"], 0)
         self.assertEqual(report["caseResults"][0]["status"], "approval_required")
-        self.assertTrue(report["passed"])
+        self.assertFalse(report["passed"])
 
     def test_preview_calls_provider_once_after_approval(self):
         calls = []
@@ -326,6 +326,7 @@ class ProviderHarnessTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["mode"], "PREVIEW")
         self.assertEqual(report["caseResults"][0]["status"], "measured")
+        self.assertTrue(report["passed"])
 
     def test_auto_calls_provider_without_approval_prompt(self):
         calls = []
@@ -434,7 +435,7 @@ class ProviderHarnessTests(unittest.TestCase):
                 check=False,
             )
 
-            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(completed.returncode, 1, completed.stderr)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["providerCalls"], 0)
 
     def test_cli_returns_structured_report_for_invalid_json(self):
@@ -680,6 +681,7 @@ class ProviderHarnessTests(unittest.TestCase):
         self.assertEqual(calls, [("one", "OFF"), ("one", "AUTO")])
         self.assertEqual(report["modes"], ["OFF", "AUTO", "PREVIEW"])
         self.assertEqual(report["providerCalls"], 2)
+        self.assertFalse(report["passed"])
         self.assertEqual(report["caseResults"][0]["id"], "one")
         self.assertEqual(report["caseResults"][0]["results"]["OFF"]["status"], "measured")
         self.assertEqual(report["caseResults"][0]["results"]["PREVIEW"]["status"], "approval_required")
@@ -694,6 +696,7 @@ class ProviderHarnessTests(unittest.TestCase):
 
         self.assertEqual(calls, ["OFF", "AUTO", "PREVIEW"])
         self.assertEqual(report["providerCalls"], 3)
+        self.assertTrue(report["passed"])
 
     def test_cli_matrix_writes_joined_report(self):
         with TemporaryDirectory() as raw:
@@ -724,10 +727,11 @@ class ProviderHarnessTests(unittest.TestCase):
                 check=False,
             )
 
-            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(completed.returncode, 1, completed.stderr)
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["mode"], "matrix")
             self.assertEqual(report["providerCalls"], 2)
+            self.assertFalse(report["passed"])
             self.assertEqual(report["caseResults"][0]["results"]["PREVIEW"]["status"], "approval_required")
 
     def test_cli_runs_only_selected_cases(self):

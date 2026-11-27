@@ -12,7 +12,7 @@ import { hasInvalidManagedFields, qualityGateFromEnvironment, resolveSettings } 
 import { PREVIEW, PROFILE_HINTS, analyzePrompt, buildPromptPlan, renderPromptPlan } from "../adapters/opencode/plugin/prompt-builder"
 import type { Settings } from "../adapters/opencode/plugin/types"
 import { clearSessionSettings, configPathForTarget, loadManagedConfig, loadSessionSettings, updateManagedConfig } from "../adapters/opencode/plugin/tui-config"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -30,15 +30,6 @@ test("TUI config targets resolve to project and global paths", () => {
   assert.equal(configPathForTarget(projectRoot, "session", "C:/Users/test"), undefined)
 })
 
-test("/po-status is implemented as a native TUI information dialog", () => {
-  const source = readFileSync(join(process.cwd(), "adapters/opencode/tui/prompt-optimizer.tsx"), "utf8")
-  const statusCommand = source.indexOf('slashName: "po-status"')
-  assert.notEqual(statusCommand, -1)
-  const commandBlock = source.slice(statusCommand, source.indexOf("\n        },", statusCommand))
-  assert.match(commandBlock, /api\.ui\.dialog\.replace\(\(\) => <api\.ui\.DialogAlert/)
-  assert.doesNotMatch(commandBlock, /api\.ui\.toast/)
-  assert.match(source, /Status: \$\{current\.label\}/)
-})
 
 test("prompt-optimizer.menu exposes a structured palette menu with subtitles", () => {
   const source = readFileSync(join(process.cwd(), "adapters/opencode/tui/prompt-optimizer.tsx"), "utf8").replace(/\r\n/g, "\n")
@@ -105,6 +96,45 @@ test("session settings load by session ID and ignore invalid managed values", ()
   assert.deepEqual(loadSessionSettings("session/demo", home), { behavior: "preview", scope: "first" })
   writeFileSync(path, JSON.stringify({ schemaVersion: 1, behavior: "unknown" }))
   assert.deepEqual(loadSessionSettings("session/demo", home), {})
+})
+
+test("OpenCode refreshes TUI session settings and preserves temporary override precedence", async t => {
+  const root = mkdtempSync(join(tmpdir(), "upo-session-refresh-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.mock.method(require("node:os"), "homedir", () => root)
+  const sessionID = "refresh-session"
+  const folder = join(root, ".config", "opencode", "prompt-optimizer-sessions")
+  mkdirSync(folder, { recursive: true })
+  const path = join(folder, `${sessionID}.json`)
+  const hooks = await plugin.server({ directory: root }, { ...settings, qualityGate: "full" })
+  const turn = async (messageID: string) => {
+    await hooks["chat.message"]({ sessionID, messageID }, { parts: [{ type: "text", text: "Update the config file." }] })
+    const output = { system: [] as string[] }
+    await hooks["experimental.chat.system.transform"]({ sessionID, model: { providerID: "openai", id: "gpt-6-sol" } }, output)
+    return output.system.join("\n")
+  }
+
+  writeFileSync(path, JSON.stringify({ behavior: "preview" }))
+  assert.match(await turn("m1"), /PREVIEW MODE/)
+  const commandOutput = { parts: [] as { type: string; text: string }[] }
+  await hooks["command.execute.before"]({ sessionID, command: "prompt-optimizer", arguments: "off" }, commandOutput)
+  writeFileSync(path, JSON.stringify({ behavior: "auto" }))
+  assert.equal(await turn("m2"), "")
+  await hooks["command.execute.before"]({ sessionID, command: "prompt-optimizer", arguments: "status" }, commandOutput)
+  assert.match(commandOutput.parts.at(-1)?.text ?? "", /Mode: OFF \(session\)/)
+  await hooks["command.execute.before"]({ sessionID, command: "prompt-optimizer", arguments: "reset" }, commandOutput)
+  assert.match(await turn("m3"), /Selected quality gate: FULL/)
+  writeFileSync(path, JSON.stringify({ qualityGate: false }))
+  assert.match(await turn("m4"), /Selected quality gate: PASS/)
+  writeFileSync(path, JSON.stringify({ behavior: "preview", qualityGate: true }))
+  const preview = await turn("m5")
+  assert.match(preview, /qualityGate=adaptive/)
+  assert.match(preview, /Selected quality gate: PASS/)
+  assert.match(preview, /PREVIEW MODE/)
+  unlinkSync(path)
+  const afterRemoval = await turn("m6")
+  assert.match(afterRemoval, /Selected quality gate: FULL/)
+  assert.doesNotMatch(afterRemoval, /PREVIEW MODE/)
 })
 
 
@@ -493,13 +523,13 @@ test("scope=first is reserved until a supported model turn is processed", async 
 
 test("disabled pending turns cannot contaminate a later enabled turn", async () => {
   const hooks = await plugin.server({ directory: process.cwd() }, { behavior: "auto", scope: "all", qualityGate: "full", unsupportedModel: "generic" })
-  await hooks["command.execute.before"]({ sessionID: "off-then-on", command: "po", arguments: "off" }, { parts: [] })
+  await hooks["command.execute.before"]({ sessionID: "off-then-on", command: "prompt-optimizer", arguments: "off" }, { parts: [] })
   await hooks["chat.message"]({ sessionID: "off-then-on", messageID: "old" }, { parts: [{ type: "text", text: "Review the security impact of this change." }] })
   const disabled = { system: [] as string[] }
   await hooks["experimental.chat.system.transform"]({ sessionID: "off-then-on", model: { providerID: "openai", id: "gpt-5.6" } }, disabled)
   assert.equal(disabled.system.length, 0)
 
-  await hooks["command.execute.before"]({ sessionID: "off-then-on", command: "po", arguments: "auto" }, { parts: [] })
+  await hooks["command.execute.before"]({ sessionID: "off-then-on", command: "prompt-optimizer", arguments: "auto" }, { parts: [] })
   await hooks["chat.message"]({ sessionID: "off-then-on", messageID: "new" }, { parts: [{ type: "text", text: "Implement the requested change." }] })
   const enabled = { system: [] as string[] }
   await hooks["experimental.chat.system.transform"]({ sessionID: "off-then-on", model: { providerID: "openai", id: "gpt-5.6" } }, enabled)

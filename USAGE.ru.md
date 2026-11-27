@@ -20,24 +20,24 @@
 Для обычной работы оставьте AUTO и Adaptive. В Windows PowerShell:
 
 ```powershell
-py -3 install.py --agents opencode --auto --lang ru
+py -3 install.py --agents omp --auto --lang ru
 ```
 
 В интерактивном терминале Python предложит область установки и путь проекта.
 Полный мастер настроек доступен через Git Bash. Проектная установка действует
 в выбранном проекте, глобальная — для текущего пользователя. Перезапустите агент.
 
-Для установки OpenCode без вопросов явно укажите цель:
+Для установки OMP без вопросов явно укажите цель:
 
 ```bash
-python install.py --agents opencode --auto --scope project --project /path/to/project --yes
+python install.py --agents omp --auto --scope project --project /path/to/project --yes
 ```
 
 Замените путь; в Windows используйте `py -3` вместо `python`. Для текущего
 пользователя задайте `--scope global`. Установка нескольких агентов и dry-run
 описаны в [README](README.ru.md#установка).
 
-Для OMP замените `--agents opencode` на `--agents omp`, включите `--auto` и перезапустите OMP. `/prompt-optimizer status` показывает состояние расширения; `/prompt-optimizer auto|preview|off` меняет режим только в текущей сессии. Пути загрузки и ограничения PREVIEW — в [руководстве OMP](adapters/omp/README.md).
+В OMP `/prompt-optimizer status` показывает состояние расширения, а `/prompt-optimizer auto|preview|off` меняет режим только в текущей сессии. Пути загрузки и ограничения PREVIEW описаны в [руководстве OMP](adapters/omp/README.md). Для OpenCode используйте `--agents opencode`.
 
 Для DeepSeek Harness (`dsh`) установите адаптер и запустите его из выбранного проекта:
 
@@ -135,11 +135,11 @@ Ctrl+P → command palette → Prompt Optimizer
 - **Project:** `.opencode/prompt-optimizer.json`.
 - **Global:** `~/.config/opencode/prompt-optimizer.json`.
 
-Session override может влиять на результат до сброса. Переменные окружения также
-участвуют в выборе настроек; см. [README OpenCode](adapters/opencode/README.md).
-
-Индикаторы: `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, `◇ PO GENERIC`,
-`! PO CONFIG` при неверной конфигурации. `*` означает session override.
+Диалог `/po-status` показывает локальные настройки и валидность конфигурации.
+Индикатор показывает `● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF` или `! PO CONFIG`;
+`*` отмечает настройки, сохранённые через TUI с целью Session. Для серверных
+переопределений и диагностики модели используйте `/prompt-optimizer status`.
+Приоритеты и сброс описаны в [README OpenCode](adapters/opencode/README.md).
 
 У инструкционных адаптеров проектный `.prompt-optimizer.json` имеет приоритет
 над `~/.config/prompt-optimizer/config.json`. Пример общего конфига:
@@ -185,9 +185,10 @@ python uninstall.py --scope project --project /path/to/project --yes
 
 Интерактивные варианты: `bash ./uninstall.sh --ru` и
 `py -3 uninstall.py --lang ru`. Для глобальной области задайте `--scope global`.
-Удаляются управляемые файлы пакета, метаданные, runtime-состояние и управляемые
-блоки с сохранением постороннего содержимого. Проверьте dry-run для нужной
-установки и после удаления перезапустите агент.
+Удаляются управляемые файлы пакета, записанные для выбранной установки, а также
+метаданные, runtime-состояние и управляемые блоки с сохранением постороннего
+содержимого; файл с тем же именем, который не устанавливался, не затрагивается.
+Проверьте dry-run для нужной установки и после удаления перезапустите агент.
 
 ## 7. Диагностика
 

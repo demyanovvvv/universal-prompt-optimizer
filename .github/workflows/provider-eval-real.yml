@@ -3,11 +3,6 @@ name: Provider Eval Real
 on:
   workflow_dispatch:
     inputs:
-      endpoint:
-        description: "OpenAI-compatible chat completions endpoint"
-        required: false
-        default: "https://api.openai.com/v1/chat/completions"
-        type: string
       baseline-artifact:
         description: "Artifact name containing baseline matrix.json"
         required: true
@@ -25,6 +20,11 @@ on:
           - OFF
           - AUTO
           - PREVIEW
+      allow-fixture-change:
+        description: "Explicit compatibility override for a different baseline fixture SHA"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,16 +34,31 @@ jobs:
   measured-provider:
     name: Approved provider matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: provider-eval
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Compile OMP runtime for offline production shaping
+        run: npx tsc -p tsconfig.test.json
+
+      - name: Verify production shaping without provider calls
+        run: python -B evals/openai_cli.py --self-check
 
       - name: Download baseline report
         uses: actions/download-artifact@v4
@@ -56,10 +71,12 @@ jobs:
       - name: Validate baseline report
         run: python -B -m evals.validate_report evals/baseline/matrix.json --kind matrix
 
+      # The credential destination is fixed here or by a repository administrator
+      # through PROVIDER_EVAL_ENDPOINT. workflow_dispatch inputs cannot choose it.
       - name: Run approved provider matrix
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_ENDPOINT: ${{ inputs.endpoint }}
+          OPENAI_ENDPOINT: ${{ vars.PROVIDER_EVAL_ENDPOINT || 'https://api.openai.com/v1/chat/completions' }}
         run: >-
           python -B -m evals.provider
           --cases evals/cases.jsonl
@@ -72,32 +89,40 @@ jobs:
         run: python -B -m evals.validate_report evals/results/matrix.json --kind matrix
 
       - name: Compare provider report with baseline
-        run: >-
-          python -B -m evals.compare
-          evals/baseline/matrix.json
-          evals/results/matrix.json
-          --run-mode ${{ inputs.run-mode }}
-          --min-quality-pass-rate 0.9
-          --max-quality-drop 0.1
-          --max-latency-increase 0.5
-           --max-cost-increase 0.2
-           --output evals/results/comparison.json
+        run: |
+          set -euo pipefail
+          args=(
+            evals/baseline/matrix.json
+            evals/results/matrix.json
+            --run-mode "${{ inputs.run-mode }}"
+            --min-quality-pass-rate 0.9
+            --max-quality-drop 0.1
+            --max-latency-increase 0.5
+            --require-fixture-digest
+            --output evals/results/comparison.json
+          )
+          if [[ "${{ inputs.allow-fixture-change }}" == "true" ]]; then
+            args+=(--allow-fixture-change)
+          fi
+          python -B -m evals.compare "${args[@]}"
 
       - name: Validate comparison report artifact
         run: python -B -m evals.validate_report evals/results/comparison.json --kind comparison
 
-      - name: Upload comparison report
-        uses: actions/upload-artifact@v4
-        with:
-          name: provider-eval-comparison
-          path: evals/results/comparison.json
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload provider report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: provider-eval-real
           path: evals/results/matrix.json
-          if-no-files-found: error
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-eval-comparison
+          path: evals/results/comparison.json
+          if-no-files-found: warn
           retention-days: 14

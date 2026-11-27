@@ -4,6 +4,10 @@ The `omp` adapter targets `@oh-my-pi/pi-coding-agent`. It uses the host's inject
 
 The extension appends model-aware shaping instructions to the existing system prompt. It never replaces the user's task, changes thinking/runtime settings, or grants tool approvals. AUTO executes with shaping; OFF adds no shaping. `/prompt-optimizer auto|preview|off|status` changes only process-local session behavior. Configuration is read from `~/.config/prompt-optimizer/config.json` and the project `.prompt-optimizer.json`; malformed configuration fails closed to OFF even when a session override exists. Unsupported models default to skip; explicit `unsupportedModel: "generic"` enables neutral shaping. Provider names do not select model profiles.
 
+Configuration files are checked for metadata changes on each turn and reparsed only after a change, so edits and atomic replacements are picked up without repeating JSON parsing on every turn.
+
+Model aliases recognized by the registry receive the same guidance as their canonical profile, including supported snapshot IDs and provider-qualified spellings.
+
 `scope: "first"` means the first submitted agent-start turn in the extension session, including turns skipped because the model is unsupported or behavior is OFF. Factory-local state prevents OMP child sessions from inheriting another factory's overrides or counters. Shutdown clears state and session tracking is bounded.
 
 ## PREVIEW boundary

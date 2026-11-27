@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { resolvePiProfile } from "../model-registry"
+import { resolvePiProfile, type Profile } from "../model-registry"
 
 export type RuntimeContext = {
   cwd: string
@@ -26,45 +26,46 @@ const BASE_GATE = `Prompt Optimizer v5.19: use PASS/LIGHT/FULL quality gating. $
 const BASE_ALWAYS = `Prompt Optimizer v5.19: quality gate is disabled; normalize every in-scope prompt into the leanest model-appropriate execution brief. ${BASE_COMMON}`
 const PREVIEW = `PREVIEW MODE: before mutating/external work, form the exact optimized execution prompt and call prompt_optimizer_preview exactly once for this user-turn. Read-only context resolution may happen first. After tool approval, execute the returned approved/edited prompt; do not preview again in the same user-turn.`
 
-const hints: Array<[RegExp,string]> = [
-  [/^claude-fable-5[.-]2$/, "Claude Fable 5.2: complete authorized work within scope; diagnose ordinary obstacles and report deliberate blockers. Preserve host/user approvals and style constraints; do not add broad code-ownership wording, think-less lines, hard style caps or token-budget scaffolding. Use self-contained final evidence; effort and signed history remain host-controlled."],
-  [/claude.*fable.*5[.-]1/, "Claude Fable 5.1: end-to-end authorized work; targeted edits; batch independent tools; bounded scope/test coverage; preserve constraints in compaction; useful progress only; XML/examples/long-context ordering conditionally; verify behavior, not only tests."],
-  [/claude.*fable.*5/, "Claude Fable 5: objective/context/boundaries/acceptance; high autonomy; tool-grounded progress; labeled long-context sources; examples/XML conditionally; strong scope guard and behavior verification; no legacy microsteps/reasoning extraction."],
-  [/^claude-opus-5[.-]5$/, "Claude Opus 5.5: complete task and observable done criteria; continue authorized reversible work; preserve checks; targeted evidence and concrete scope/review criteria; label long-context sources; verify behavior and mark unconfirmed findings; no generic think-hard scaffolding."],
-  [/^claude-opus-5$/, "Claude Opus 5: complete task spec upfront; strong scope; keep required checks without generic review loops; label long-context sources and verify behavior rather than only tests."],
-  [/^claude-opus-4[.-]8$/, "Claude Opus 4.8: literal explicit scope propagation; require evidence when needed; concrete frontend direction and review criteria; label long-context sources and verify behavior rather than only tests."],
-  [/^claude-sonnet-5[.-]5$/, "Claude Sonnet 5.5: bounded objective/scope/deliverable with explicit initiative and stop conditions; continue authorized work without premature check-ins; batch independent tools; verify coding changes; use examples/XML only when useful; report completed, verified and unconfirmed work; runtime controls effort."],
-  [/claude.*sonnet.*5/, "Claude Sonnet 5: direct task, explicit affected scope/constraints/acceptance; inspect relevant patterns; concrete completion/review evidence; examples/XML only when useful; no legacy thinking-budget/CoT."],
-  [/^glm-5[.-]3-flashx$/, "GLM-5.3 FlashX: Goal/Context/Constraints/Done-when brief; plan before executing genuinely complex work; for visual/render/Office/CAD deliverables compare actual rendered output against requirements and report verified results and remaining risks. Keep native thinking and tool history host-controlled; no manual CoT."],
-  [/glm.*5[.-]3(?:[-_]flash)?$/, "GLM-5.3 or GLM-5.3-Flash: outcome/context/hard constraints/acceptance/autonomous end-to-end; avoid microstep scaffolding."],
-  [/glm.*5[.-]2$/, "GLM-5.2: inspect architecture/dependencies/interfaces; short plan if useful; implement and run relevant validation."],
-  [/^deepseek(?:-v4[.-]1)?-flash$/, "DeepSeek V4.1 Flash: compact task/context/exact literals/hard constraints/required verification/done; authorized end-to-end work; explicit output/tool-schema/JSON/image asks only when needed; no manual CoT."],
-  [/deepseek.*4[.-]1.*flash/, "DeepSeek V4.1 Flash: compact task/context/exact literals/hard constraints/required verification/done; authorized end-to-end work; explicit output/tool-schema/JSON/image asks only when needed; no manual CoT."],
-  [/deepseek.*4.*flash/, "DeepSeek V4 Flash: compact direct task/context/constraints/required verification/done; no manual CoT."],
-  [/deepseek.*4.*pro/, "DeepSeek V4 Pro: complete objective/context/scope/non-negotiable constraints/acceptance; autonomous debug/validation; no manual CoT."],
-  [/^kimi-k3[.-]1-pro$/, "Kimi K3.1 Pro: compact objective, decisive context, exact constraints and acceptance; outline task steps or add delimiters/examples only where useful. Ground reference-based answers in supplied evidence and report missing information. Preserve authorized autonomy; native thinking, sampling, tool discovery and history are host concerns, not added prompt commands."],
-  [/kimi.*k.*3/, "Kimi K3: compact objective/context/constraints/acceptance, end-to-end autonomy; reasoning history is harness-only."],
-  [/muse.*spark.*1[.-]3/, "Muse Spark 1.3: why/inputs/objective/deliverable/structure/audience/quality, not tool choreography; genuine questions/consequential confirmation."],
-  [/^muse-wonder(?:-1[.-]0)?$/, "Muse Wonder: explicit optimizer heuristic, not a dedicated vendor prompt template: describe outcome, relevant artifacts, constraints, deliverable and observable completion rather than tool choreography. Preserve host/user approvals, verify required behavior and report unresolved evidence. Do not borrow Muse Spark or Wonder Full behavior; endpoint/reasoning continuity stays host-controlled."],
-  [/^minimax-m3[.-]1-flash$/, "MiniMax M3.1 Flash: explicit optimizer heuristic, not a dedicated vendor prompt template: compact outcome, decisive context, exact literals, hard constraints, requested output and completion criteria. No brittle scaffolding or requests to expose reasoning; native adaptive thinking, sampling and complete assistant-history replay remain host-controlled."],
-  [/hy.*4.*preview/, "Hy4-preview: direct goal/boundaries/done/stop; suppress overthinking and repeated generic verification."],
-  [/qwen.*3[.-]8.*max/, "Qwen3.8-Max: goal/context/constraints/acceptance + autonomous tool-feedback loop; no repeated manual decomposition; clear tools."],
-  [/gemini.*3[.-]8[-_]flash$/, "Gemini 3.8 Flash: concise/direct; use PASS/LIGHT aggressively; for long context put source data first and the specific task at the end; avoid verbose templates."],
-  [/^gemini-4-argon$/, "Gemini 4 Argon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT."],
-  [/^gemini-4-hydrogen$/, "Gemini 4 Hydrogen: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT."],
-  [/^gemini-4-carbon$/, "Gemini 4 Carbon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. For image/document input, name the needed extraction or comparison. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT."],
-  [/^gemini-4-neon$/, "Gemini 4 Neon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex work. For image/document input, name the needed extraction or comparison. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom in the unified context; reasoning and API controls stay host-managed; no manual CoT."],
-  [/grok.*4[.-]6/, "Grok 4.6: direct objective/context/constraints/evidence-tool policy/acceptance; native reasoning handles depth."],
-  [/^(?:gpt-6-astra|astra)$/, "GPT-6 Astra: lean scope and explicit done boundary; for authorized implementation/bugfix work continue through implementation, inspection, fixes caused by the change, and affected validation; avoid needless approval, repo-wide reading, and generic over-testing."],
-  [/^(?:gpt-6-sol|sol)$/, "GPT-6 Sol: preserve decisive context, hard constraints, approval boundaries and observable completion; infer routine intent and follow through on authorized work with proportionate validation."],
-  [/^gpt-6[.-]2-astra$/, "GPT-6.2 Astra: concise/direct briefs; for code state repository conventions and caller behavior; when intent is clear, complete authorized work, and make long-task final answers self-contained. Specify audience, tone or visual style only when relevant."],
-  [/^gpt-6[.-]2-sol$/, "GPT-6.2 Sol: direct outcome/context/constraints/expected result and relevant coding conventions; allow reversible assumptions and authorized follow-through; make long-task final answers self-contained. Family starting point, not measured Sol-only behavior."],
-  [/^gpt-6[.-]1-sol$/, "GPT-6.1 Sol: lean outcome/decisive context/scope/approval boundaries/observable completion; continue authorized work through relevant validation; bounded current evidence for research; effort is runtime, not prompt text."],
-  [/^(?:gpt-6-luna|luna)$/, "GPT-6 Luna: compact bounded brief with one outcome, decisive context, hard constraints, exact output shape when needed, and correctness-critical validation."],
-  [/^gpt-5\.6-luna$/, "GPT-5.6 Luna: leanest bounded GPT-5.6 brief without losing correctness-critical context."],
-  [/^gpt-5\.6(?:-sol)?$/, "GPT-5.6 Sol: lean outcome-focused brief, decisive context, autonomy/approval boundaries, success criteria, focused tools."],
-  [/^(?:gpt-5\.6-terra|terra)$/, "GPT-5.6 Terra: lean complete brief, one instruction once, autonomy/approval boundaries, focused tools, proportionate validation."],
-]
+const GLM_53_HINT = "GLM-5.3 or GLM-5.3-Flash: outcome/context/hard constraints/acceptance/autonomous end-to-end; avoid microstep scaffolding."
+const hints: Record<Profile, string> = {
+  "claude-fable-5.2": "Claude Fable 5.2: complete authorized work within scope; diagnose ordinary obstacles and report deliberate blockers. Preserve host/user approvals and style constraints; do not add broad code-ownership wording, think-less lines, hard style caps or token-budget scaffolding. Use self-contained final evidence; effort and signed history remain host-controlled.",
+  "claude-fable-5.1": "Claude Fable 5.1: end-to-end authorized work; targeted edits; batch independent tools; bounded scope/test coverage; preserve constraints in compaction; useful progress only; XML/examples/long-context ordering conditionally; verify behavior, not only tests.",
+  "claude-fable-5": "Claude Fable 5: objective/context/boundaries/acceptance; high autonomy; tool-grounded progress; labeled long-context sources; examples/XML conditionally; strong scope guard and behavior verification; no legacy microsteps/reasoning extraction.",
+  "claude-opus-5.5": "Claude Opus 5.5: complete task and observable done criteria; continue authorized reversible work; preserve checks; targeted evidence and concrete scope/review criteria; label long-context sources; verify behavior and mark unconfirmed findings; no generic think-hard scaffolding.",
+  "claude-opus-5": "Claude Opus 5: complete task spec upfront; strong scope; keep required checks without generic review loops; label long-context sources and verify behavior rather than only tests.",
+  "claude-opus-4.8": "Claude Opus 4.8: literal explicit scope propagation; require evidence when needed; concrete frontend direction and review criteria; label long-context sources and verify behavior rather than only tests.",
+  "claude-sonnet-5.5": "Claude Sonnet 5.5: bounded objective/scope/deliverable with explicit initiative and stop conditions; continue authorized work without premature check-ins; batch independent tools; verify coding changes; use examples/XML only when useful; report completed, verified and unconfirmed work; runtime controls effort.",
+  "claude-sonnet-5": "Claude Sonnet 5: direct task, explicit affected scope/constraints/acceptance; inspect relevant patterns; concrete completion/review evidence; examples/XML only when useful; no legacy thinking-budget/CoT.",
+  "glm-5.3-flashx": "GLM-5.3 FlashX: Goal/Context/Constraints/Done-when brief; plan before executing genuinely complex work; for visual/render/Office/CAD deliverables compare actual rendered output against requirements and report verified results and remaining risks. Keep native thinking and tool history host-controlled; no manual CoT.",
+  "glm-5.3": GLM_53_HINT,
+  "glm-5.3-flash": GLM_53_HINT,
+  "glm-5.2": "GLM-5.2: inspect architecture/dependencies/interfaces; short plan if useful; implement and run relevant validation.",
+  "deepseek-v4.1-flash": "DeepSeek V4.1 Flash: compact task/context/exact literals/hard constraints/required verification/done; authorized end-to-end work; explicit output/tool-schema/JSON/image asks only when needed; no manual CoT.",
+  "deepseek-v4-flash": "DeepSeek V4 Flash: compact direct task/context/constraints/required verification/done; no manual CoT.",
+  "deepseek-v4-pro": "DeepSeek V4 Pro: complete objective/context/scope/non-negotiable constraints/acceptance; autonomous debug/validation; no manual CoT.",
+  "kimi-k3.1-pro": "Kimi K3.1 Pro: compact objective, decisive context, exact constraints and acceptance; outline task steps or add delimiters/examples only where useful. Ground reference-based answers in supplied evidence and report missing information. Preserve authorized autonomy; native thinking, sampling, tool discovery and history are host concerns, not added prompt commands.",
+  "kimi-k3": "Kimi K3: compact objective/context/constraints/acceptance, end-to-end autonomy; reasoning history is harness-only.",
+  "muse-spark-1.3": "Muse Spark 1.3: why/inputs/objective/deliverable/structure/audience/quality, not tool choreography; genuine questions/consequential confirmation.",
+  "muse-wonder": "Muse Wonder: explicit optimizer heuristic, not a dedicated vendor prompt template: describe outcome, relevant artifacts, constraints, deliverable and observable completion rather than tool choreography. Preserve host/user approvals, verify required behavior and report unresolved evidence. Do not borrow Muse Spark or Wonder Full behavior; endpoint/reasoning continuity stays host-controlled.",
+  "minimax-m3.1-flash": "MiniMax M3.1 Flash: explicit optimizer heuristic, not a dedicated vendor prompt template: compact outcome, decisive context, exact literals, hard constraints, requested output and completion criteria. No brittle scaffolding or requests to expose reasoning; native adaptive thinking, sampling and complete assistant-history replay remain host-controlled.",
+  "hy4-preview": "Hy4-preview: direct goal/boundaries/done/stop; suppress overthinking and repeated generic verification.",
+  "qwen3.8-max": "Qwen3.8-Max: goal/context/constraints/acceptance + autonomous tool-feedback loop; no repeated manual decomposition; clear tools.",
+  "gemini-3.8-flash": "Gemini 3.8 Flash: concise/direct; use PASS/LIGHT aggressively; for long context put source data first and the specific task at the end; avoid verbose templates.",
+  "gemini-4-argon": "Gemini 4 Argon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT.",
+  "gemini-4-hydrogen": "Gemini 4 Hydrogen: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT.",
+  "gemini-4-carbon": "Gemini 4 Carbon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex multi-file work. For image/document input, name the needed extraction or comparison. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom; reasoning and API controls stay host-managed; no manual CoT.",
+  "gemini-4-neon": "Gemini 4 Neon: state the objective, relevant context, constraints and requested output; use structure/examples for ambiguity or non-obvious formats, and state scope/dependencies/verification for complex work. For image/document input, name the needed extraction or comparison. Delimit untrusted source material. Iterate recurring prompts against representative inputs. Keep context relevant and leave output headroom in the unified context; reasoning and API controls stay host-managed; no manual CoT.",
+  "grok-4.6": "Grok 4.6: direct objective/context/constraints/evidence-tool policy/acceptance; native reasoning handles depth.",
+  astra: "GPT-6 Astra: lean scope and explicit done boundary; for authorized implementation/bugfix work continue through implementation, inspection, fixes caused by the change, and affected validation; avoid needless approval, repo-wide reading, and generic over-testing.",
+  sol: "GPT-6 Sol: preserve decisive context, hard constraints, approval boundaries and observable completion; infer routine intent and follow through on authorized work with proportionate validation.",
+  "gpt-6.2-astra": "GPT-6.2 Astra: concise/direct briefs; for code state repository conventions and caller behavior; when intent is clear, complete authorized work, and make long-task final answers self-contained. Specify audience, tone or visual style only when relevant.",
+  "gpt-6.2-sol": "GPT-6.2 Sol: direct outcome/context/constraints/expected result and relevant coding conventions; allow reversible assumptions and authorized follow-through; make long-task final answers self-contained. Family starting point, not measured Sol-only behavior.",
+  "gpt-6.1-sol": "GPT-6.1 Sol: lean outcome/decisive context/scope/approval boundaries/observable completion; continue authorized work through relevant validation; bounded current evidence for research; effort is runtime, not prompt text.",
+  luna: "GPT-6 Luna: compact bounded brief with one outcome, decisive context, hard constraints, exact output shape when needed, and correctness-critical validation.",
+  "gpt-5.6-luna": "GPT-5.6 Luna: leanest bounded GPT-5.6 brief without losing correctness-critical context.",
+  "gpt-5.6-sol": "GPT-5.6 Sol: lean outcome-focused brief, decisive context, autonomy/approval boundaries, success criteria, focused tools.",
+  terra: "GPT-5.6 Terra: lean complete brief, one instruction once, autonomy/approval boundaries, focused tools, proportionate validation.",
+}
 
 function normalizeQualityGate(value: unknown): QualityGate | undefined {
   if (["pass", "light", "full", "adaptive"].includes(String(value))) return value as QualityGate
@@ -92,18 +93,66 @@ function gateInstructions(gate: QualityGate): { base: string; mode: string } {
 }
 
 function hintFor(model: RuntimeContext["model"]): string | undefined {
-  // Provider names are metadata, not model aliases. Matching them would make a
-  // provider named "sol" or "luna" activate the wrong profile.
-  const id = `${model?.id ?? ""}`.trim().toLowerCase().replace(/_/g,'-').split('/').at(-1)!.replace(/-latest$/, '')
-  if (!resolvePiProfile(model?.id) && id) return undefined
-  for (const [re,h] of hints) if (re.test(id)) return h
-  return undefined
+  const profile = resolvePiProfile(model?.id)
+  return profile ? hints[profile] : undefined
+}
+
+type ConfigFileSnapshot = { mtimeNs: bigint; ctimeNs: bigint; size: bigint; ino: bigint; data: Record<string, unknown>; invalid: boolean }
+type ConfigSnapshot = { data: Record<string, unknown>; invalid: boolean }
+
+const CONFIG_CACHE_LIMIT = 64
+
+function readConfig(paths: string[], cache: Map<string, ConfigFileSnapshot>): ConfigSnapshot {
+  let data: Record<string, unknown> = {}
+  let invalid = false
+  for (const path of paths) {
+    if (!existsSync(path)) {
+      cache.delete(path)
+      continue
+    }
+    try {
+      const stat = statSync(path, { bigint: true })
+      let snapshot = cache.get(path)
+      if (!snapshot || snapshot.mtimeNs !== stat.mtimeNs || snapshot.ctimeNs !== stat.ctimeNs
+        || snapshot.size !== stat.size || snapshot.ino !== stat.ino) {
+        let fileData: Record<string, unknown> = {}
+        let fileInvalid = false
+        try {
+          const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            fileInvalid = true
+          } else {
+            const value = parsed as Record<string, unknown>
+            fileInvalid = ("behavior" in value && (typeof value.behavior !== "string" || !["auto", "preview", "off"].includes(value.behavior)))
+              || ("schemaVersion" in value && (typeof value.schemaVersion !== "number" || value.schemaVersion !== 1))
+              || ("scope" in value && (typeof value.scope !== "string" || !["first", "all"].includes(value.scope)))
+              || ("qualityGate" in value && normalizeQualityGate(value.qualityGate) === undefined)
+              || ("unsupportedModel" in value && (typeof value.unsupportedModel !== "string" || !["skip", "generic"].includes(value.unsupportedModel)))
+            if (!fileInvalid) fileData = value
+          }
+        } catch {
+          fileInvalid = true
+        }
+        snapshot = { mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, size: stat.size, ino: stat.ino, data: fileData, invalid: fileInvalid }
+        cache.set(path, snapshot)
+        if (cache.size > CONFIG_CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
+      }
+      data = { ...data, ...snapshot.data }
+      invalid ||= snapshot.invalid
+    } catch {
+      cache.delete(path)
+      invalid = true
+    }
+  }
+  return { data, invalid }
 }
 
 export function registerOptimizer(pi: RuntimeAPI, parameters: unknown) {
 const sessionBehaviors = new Map<string, Behavior>()
 const sessionTurns = new Map<string, number>()
 const previewedTurns = new Map<string, number>()
+
+const configCache = new Map<string, ConfigFileSnapshot>()
 
 function boundSessions(sid: string): void {
   if (!sessionTurns.has(sid) && sessionTurns.size >= 200) {
@@ -117,27 +166,11 @@ function boundSessions(sid: string): void {
 function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGate: QualityGate; unsupportedModel: "skip"|"generic" } {
   const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
   const paths = [join(homedir(), ".config", "prompt-optimizer", "config.json"), join(ctx.cwd, ".prompt-optimizer.json")]
-  let data: Record<string, unknown> = {}
-  let invalidConfig = false
-  for (const p of paths) if (existsSync(p)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(p,'utf8'))
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { invalidConfig = true; continue }
-       if (("behavior" in parsed && (typeof parsed.behavior !== "string" || !["auto","preview","off"].includes(parsed.behavior)))
-        || ("schemaVersion" in parsed && (typeof parsed.schemaVersion !== 'number' || parsed.schemaVersion !== 1))
-         || ("scope" in parsed && (typeof parsed.scope !== "string" || !["first","all"].includes(parsed.scope)))
-         || ("qualityGate" in parsed && normalizeQualityGate(parsed.qualityGate) === undefined)
-         || ("unsupportedModel" in parsed && (typeof parsed.unsupportedModel !== "string" || !["skip","generic"].includes(parsed.unsupportedModel)))) {
-        invalidConfig = true
-        continue
-      }
-      data = {...data, ...parsed}
-    } catch { invalidConfig = true }
-  }
+  const { data, invalid: invalidConfig } = readConfig(paths, configCache)
   return {
-    behavior: invalidConfig ? "off" : sessionBehaviors.get(sid) ?? (["auto","preview","off"].includes(String(data.behavior)) ? data.behavior as Behavior : "auto"),
-    scope: ["first","all"].includes(String(data.scope)) ? data.scope as Scope : "all",
-     qualityGate: normalizeQualityGate(data.qualityGate) ?? "adaptive",
+    behavior: invalidConfig ? "off" : sessionBehaviors.get(sid) ?? (["auto", "preview", "off"].includes(String(data.behavior)) ? data.behavior as Behavior : "auto"),
+    scope: ["first", "all"].includes(String(data.scope)) ? data.scope as Scope : "all",
+    qualityGate: normalizeQualityGate(data.qualityGate) ?? "adaptive",
     unsupportedModel: data.unsupportedModel === "generic" ? "generic" : "skip",
   }
 }

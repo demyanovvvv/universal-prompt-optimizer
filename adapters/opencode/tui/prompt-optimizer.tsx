@@ -4,15 +4,14 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import type { TuiPlugin, TuiPluginModule, TuiSlotPlugin } from "@opencode-ai/plugin/tui"
 import { resolveSettings } from "../plugin/config"
-import { rejectSymlinkComponents } from "../plugin/tui-config"
+import { loadSessionSettings, rejectSymlinkComponents } from "../plugin/tui-config"
 
-export type Status = "enabled" | "preview" | "off" | "generic" | "error"
-export function formatStatusChip(input: { status: Status; behavior: Behavior; sessionOverride: boolean }): { label: string; tone: "success" | "info" | "muted" | "warning" | "error"; marker: string } {
-  const chips: Record<Status, { label: string; tone: "success" | "info" | "muted" | "warning" | "error" }> = {
+export type Status = "enabled" | "preview" | "off" | "error"
+export function formatStatusChip(input: { status: Status; sessionOverride: boolean }): { label: string; tone: "success" | "info" | "muted" | "error"; marker: string } {
+  const chips: Record<Status, { label: string; tone: "success" | "info" | "muted" | "error" }> = {
     enabled: { label: "● PO AUTO", tone: "success" },
     preview: { label: "◐ PO PREVIEW", tone: "info" },
     off: { label: "○ PO OFF", tone: "muted" },
-    generic: { label: "◇ PO GENERIC", tone: "warning" },
     error: { label: "! PO CONFIG", tone: "error" },
   }
   return { ...chips[input.status], marker: input.sessionOverride ? "*" : "" }
@@ -83,10 +82,8 @@ function sessionPath(sessionID: string): string {
   return join(homedir(), ".config", "opencode", "prompt-optimizer-sessions", `${encodeURIComponent(sessionID)}.json`)
 }
 
-function sessionOverride(api: any, sessionID?: string): Partial<Settings> {
-  if (!sessionID) return {}
-  const config = readConfig(sessionPath(sessionID))
-  return config.schemaVersion === -1 ? {} : config
+function sessionOverride(_api: any, sessionID?: string): Partial<Settings> {
+  return sessionID ? loadSessionSettings(sessionID) : {}
 }
 
 function saveSession(sessionID: string, patch: Partial<Settings>): void {
@@ -97,58 +94,37 @@ function short(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
-function sessionDecision(api: any, sessionID?: string): any {
-  if (!sessionID) return api.kv?.get?.("prompt-optimizer/decision", undefined)
-  return api.kv?.get?.(`prompt-optimizer/decision/${sessionID}`, undefined)
-}
-
 function currentSessionID(api: any): string | undefined {
   const route = api.route?.current as { name?: string; params?: Record<string, unknown> } | undefined
   return route?.name === "session" ? String(route.params?.sessionID ?? "") : undefined
 }
 
 function statusFromConfig(api: any, sessionID?: string): { status: Status; label: string } {
-  const override = sessionOverride(api, sessionID)
-  // The server plugin stores session state in server storage, not in the TUI
-  // session object. Keep the widget config-level by default; use only explicit
-  // TUI KV state when another integration publishes a decision summary.
-  const decision = sessionDecision(api, sessionID)
   const resolved = resolvedSettings(api)
-  const behavior = override.behavior ?? resolved.settings.behavior
-  if (resolved.invalid) return { status: "error", label: "! PO CONFIG" }
-  if (behavior === "off") return { status: "off", label: "○ PO OFF" }
-  if (behavior === "preview") return { status: "preview", label: "◐ PO PREVIEW" }
-  if (decision?.profile === "generic") return { status: "generic", label: "◇ PO GENERIC" }
-  return { status: "enabled", label: "● PO AUTO" }
+  const behavior = sessionOverride(api, sessionID).behavior ?? resolved.settings.behavior
+  const status = resolved.invalid ? "error" : behavior === "off" ? "off" : behavior === "preview" ? "preview" : "enabled"
+  return { status, label: formatStatusChip({ status, sessionOverride: false }).label }
 }
 
 function statusDetails(api: any, sessionID?: string): string {
   const current = statusFromConfig(api, sessionID)
-  const decision = sessionDecision(api, sessionID)
   const resolved = resolvedSettings(api)
   const override = sessionOverride(api, sessionID)
-  const settings = { ...resolved.settings, ...override }
+  const settings = resolved.invalid ? resolved.settings : { ...resolved.settings, ...override }
   const lines = [
     "Prompt Optimizer",
     "",
     `Status: ${current.label}`,
-    `Mode: ${settings.behavior.toUpperCase()} (${resolved.source})`,
-    `Scope: ${settings.scope.toUpperCase()} (${resolved.source})`,
-    `Quality gate: ${settings.qualityGate.toUpperCase()} (${resolved.source})`,
+    `Mode: ${settings.behavior.toUpperCase()} (${!resolved.invalid && override.behavior ? "session" : resolved.source})`,
+    `Scope: ${settings.scope.toUpperCase()} (${!resolved.invalid && override.scope ? "session" : resolved.source})`,
+    `Quality gate: ${settings.qualityGate.toUpperCase()} (${!resolved.invalid && override.qualityGate ? "session" : resolved.source})`,
     `Unsupported model: ${settings.unsupportedModel.toUpperCase()}`,
   ]
   if (current.status === "preview") lines.push("Preview: advisory (model-guided)")
-  if (decision?.model) lines.push(`Model: ${decision.model}`)
-  if (decision?.profile) lines.push(`Profile: ${decision.profile}`)
-  if (decision?.gate) lines.push(`Gate: ${decision.gate}`)
-  if (decision?.reason) lines.push(`Reason: ${decision.reason}`)
+  if (sessionID) lines.push("Server overrides and model diagnostics: /prompt-optimizer status")
   if (resolved.invalid) lines.push("Warning: invalid managed configuration forced safe OFF mode.")
   lines.push("", "Press Esc to close.")
   return lines.join("\n")
-}
-
-function statusTone(status: Status): string {
-  return status === "error" ? "error" : status === "off" ? "textMuted" : status === "generic" ? "warning" : status === "preview" ? "info" : "success"
 }
 
 function settingsSummary(api: any): string {
@@ -222,7 +198,7 @@ function openMenu(api: any): void {
   const current = statusFromConfig(api, currentSessionID(api))
   const sessionID = currentSessionID(api)
   api.ui.dialog.replace(() => <api.ui.DialogSelect title={`Prompt Optimizer · ${settingsSummary(api)}`} options={[
-    { title: `Status · ${current.label}`, value: "status", description: "Resolved settings, detected profile and the latest decision." },
+    { title: `Status · ${current.label}`, value: "status", description: "Local settings and configuration validity." },
     { title: `Behavior · ${short(settings.behavior)}`, value: "behavior", description: "Auto, preview or off." },
     { title: `Scope · ${short(settings.scope)}`, value: "scope", description: "First request or all requests." },
     { title: `Quality gate · ${short(settings.qualityGate)}`, value: "qualityGate", description: "How much normalization to apply." },
@@ -273,7 +249,7 @@ function StatusWidget(props: { api: any; sessionID?: string }) {
   const current = statusFromConfig(props.api, props.sessionID)
   const theme = props.api.theme.current
   const override = sessionOverride(props.api, props.sessionID)
-  const chip = formatStatusChip({ status: current.status, behavior: (override.behavior ?? resolvedSettings(props.api).settings.behavior), sessionOverride: Object.keys(override).some(key => key !== "schemaVersion") })
+  const chip = formatStatusChip({ status: current.status, sessionOverride: Object.keys(override).length > 0 })
   const color = theme[chip.tone === "muted" ? "textMuted" : chip.tone] ?? theme.text
   return <text fg={color}>{chip.label}{chip.marker}</text>
 }
@@ -300,8 +276,7 @@ const tui: TuiPlugin = async (api) => {
         description: "Configure Prompt Optimizer behavior and save target",
         category: "Prompt Optimizer",
         namespace: "palette",
-        slashName: "prompt-optimizer",
-        slashAliases: ["po"],
+        slashName: "po",
         suggested: true,
         run() {
           api.ui.dialog.replace(() => <SettingsDialog api={api} target="global" />)
@@ -324,11 +299,11 @@ const tui: TuiPlugin = async (api) => {
         description: "Show current optimizer status",
         category: "Prompt Optimizer",
         namespace: "palette",
-         slashName: "po-status",
-         run() {
-           const sessionID = currentSessionID(api)
-           api.ui.dialog.replace(() => <api.ui.DialogAlert title="Prompt Optimizer status" message={statusDetails(api, sessionID)} />)
-         },
+        slashName: "po-status",
+        run() {
+          const sessionID = currentSessionID(api)
+          api.ui.dialog.replace(() => <api.ui.DialogAlert title="Prompt Optimizer status" message={statusDetails(api, sessionID)} />)
+        },
       },
     ],
     bindings: [{ key: "ctrl+shift+p", cmd: "prompt-optimizer.open", desc: "Open Prompt Optimizer settings" }],

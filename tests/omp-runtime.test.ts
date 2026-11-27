@@ -1,14 +1,13 @@
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import omp from "../adapters/omp/extensions/prompt-optimizer/index"
 
 import type { RuntimeContext, RuntimeTool, RuntimeCommand } from "../adapters/omp/extensions/prompt-optimizer/runtime"
 
-// Newly supported exact profiles (leaf ids) and the labels the shipped runtime
-// must inject for them.
+// Exact IDs and registry aliases must inject the same canonical guidance.
 const profileLabels = [
   ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
   ["google/gemini-4-hydrogen", "Gemini 4 Hydrogen"],
@@ -24,6 +23,10 @@ const profileLabels = [
   ["minimax-m3.1-flash", "MiniMax M3.1 Flash"],
   ["muse-wonder", "Muse Wonder"],
   ["meta/muse-wonder-1.0", "Muse Wonder"],
+  ["vendor/GLM_5_2-latest", "GLM-5.2"],
+  ["vendor/MUSE_SPARK_1_3-latest", "Muse Spark 1.3"],
+  ["proxy/qwen3.8-max-2026-09-02", "Qwen3.8-Max"],
+  ["proxy/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash"],
 ] as const
 
 function harness(t: TestContext, config: unknown = {}) {
@@ -58,6 +61,24 @@ test("invalid config remains OFF despite session AUTO override", async t => {
   await h.command.handler("auto", h.ctx)
   assert.equal(await h.start(), undefined)
   writeFileSync(join(h.root, ".prompt-optimizer.json"), "{broken")
+  assert.equal(await h.start(), undefined)
+})
+
+test("OMP refreshes cached config after atomic replacement and still fails closed on malformed JSON", async t => {
+  const h = harness(t, { qualityGate: "pass" })
+  const configPath = join(h.root, ".prompt-optimizer.json")
+  const initial = await h.start()
+  assert.ok(initial)
+  assert.match(initial.systemPrompt, /normalize every in-scope prompt/)
+
+  const replacementPath = join(h.root, "replacement.json")
+  writeFileSync(replacementPath, JSON.stringify({ qualityGate: "full" }))
+  renameSync(replacementPath, configPath)
+  const updated = await h.start()
+  assert.ok(updated)
+  assert.match(updated.systemPrompt, /Selected quality gate: FULL/)
+
+  writeFileSync(configPath, "{broken")
   assert.equal(await h.start(), undefined)
 })
 
@@ -110,7 +131,7 @@ test("global invalid configuration cannot be masked by project settings", async 
   assert.equal(await h.start(), undefined)
 })
 
-test("OMP injects each newly supported profile hint after the host prompt", async t => {
+test("OMP injects canonical guidance for exact model IDs and aliases", async t => {
   const h = harness(t, { qualityGate: "full" })
   for (const [id, label] of profileLabels) {
     h.ctx.model = { id, provider: "proxy" }
@@ -119,6 +140,25 @@ test("OMP injects each newly supported profile hint after the host prompt", asyn
     assert.match(result.systemPrompt, /^HOST POLICY\n\n/, id)
     assert.ok(result.systemPrompt.includes(`${label}:`), `${id} must inject ${label} guidance`)
     assert.match(result.systemPrompt, /Preserve intent, exact literals, hard constraints/)
+  }
+})
+
+test("OMP model aliases inject exactly their canonical profile guidance", async t => {
+  const h = harness(t, { qualityGate: "full" })
+  for (const [canonical, alias] of [
+    ["claude-fable-5.1", "vendor/CLAUDE_FABLE_5_1-latest"],
+    ["glm-5.2", "vendor/GLM_5_2-latest"],
+    ["muse-spark-1.3", "vendor/MUSE_SPARK_1_3-latest"],
+    ["qwen3.8-max", "proxy/qwen3.8-max-2026-09-02"],
+    ["deepseek-v4.1-flash", "proxy/deepseek-v4.1-flash-1017"],
+  ]) {
+    h.ctx.model = { id: canonical, provider: "proxy" }
+    const expected = await h.start()
+    h.ctx.model = { id: alias, provider: "proxy" }
+    const actual = await h.start()
+    assert.ok(expected, canonical)
+    assert.ok(actual, alias)
+    assert.equal(actual.systemPrompt, expected.systemPrompt, `${alias} must use the exact ${canonical} guidance`)
   }
 })
 

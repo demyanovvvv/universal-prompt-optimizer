@@ -2,6 +2,10 @@
 
 The caller supplies both endpoint and credential. The generic harness does not
 read environment variables or credential files and this adapter is opt-in.
+
+``messages`` lets the caller supply production-shaped system guidance while
+preserving the original user request; without it the adapter keeps its legacy
+single-user-message behavior for local opt-in custom providers.
 """
 
 from __future__ import annotations
@@ -23,11 +27,29 @@ class _NoRedirectHandler(HTTPRedirectHandler):
 _OPENER = build_opener(_NoRedirectHandler)
 
 
+def _validate_messages(messages: Any) -> list[dict[str, str]]:
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("messages must be a non-empty array")
+    normalized: list[dict[str, str]] = []
+    for index, message in enumerate(messages):
+        if not isinstance(message, dict):
+            raise ValueError(f"messages[{index}] must be an object")
+        role = message.get("role")
+        content = message.get("content")
+        if role not in {"system", "user", "assistant"}:
+            raise ValueError(f"messages[{index}].role must be system, user, or assistant")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError(f"messages[{index}].content must be a non-empty string")
+        normalized.append({"role": role, "content": content})
+    return normalized
+
+
 def openai_compatible_provider(
     endpoint: str,
     api_key: str,
     payload: dict[str, Any],
     *,
+    messages: list[dict[str, str]] | None = None,
     timeout: float = 60,
     max_response_bytes: int = 1_048_576,
     max_retries: int = 2,
@@ -52,7 +74,11 @@ def openai_compatible_provider(
         raise ValueError("retry_backoff must be finite and between 0 and 30 seconds")
     request_payload = {
         "model": payload.get("model"),
-        "messages": [{"role": "user", "content": payload.get("request")}],
+        "messages": (
+            _validate_messages(messages)
+            if messages is not None
+            else [{"role": "user", "content": payload.get("request")}]
+        ),
     }
     request = Request(
         endpoint,

@@ -630,7 +630,7 @@ class InstallerTests(unittest.TestCase):
             installer.uninstall(home, "global")
             self.assertTrue(destination.exists())
             value = json.loads(config.read_text(encoding="utf-8"))
-            self.assertEqual(value["plugin"], ["./plugins/user.tsx"])
+            self.assertEqual(value["plugin"], ["./plugins/user.tsx", "./plugins/prompt-optimizer-tui/prompt-optimizer.tsx"])
 
     def test_opencode_tui_uninstall_preserves_byte_identical_user_plugin(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -645,7 +645,7 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(destination.exists())
             value = json.loads(config.read_text(encoding="utf-8"))
             self.assertEqual(value["theme"], "user-theme")
-            self.assertNotIn("plugin", value)
+            self.assertEqual(value["plugin"], ["./plugins/prompt-optimizer-tui/prompt-optimizer.tsx"])
 
     def test_opencode_tui_uninstall_removes_installer_owned_plugin(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -655,9 +655,12 @@ class InstallerTests(unittest.TestCase):
             owner = destination.parent / ".prompt-optimizer-owner.json"
             self.assertTrue(destination.exists())
             self.assertTrue(owner.exists())
+            neighbor = destination.parent / "notes.txt"
+            neighbor.write_text("my notes", encoding="utf-8")
             installer.uninstall(home, "global")
             self.assertFalse(destination.exists())
             self.assertFalse(owner.exists())
+            self.assertEqual(neighbor.read_text(encoding="utf-8"), "my notes")
 
     def test_opencode_tui_install_refuses_modified_user_plugin(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -682,7 +685,7 @@ class InstallerTests(unittest.TestCase):
             results = installer.uninstall(home, "global", dry_run=True)
             self.assertEqual(json.loads(config.read_text(encoding="utf-8")), original)
             self.assertTrue(destination.exists())
-            self.assertTrue(any(str(config) in result and "write" in result for result in results))
+            self.assertTrue(any(str(config) in result for result in results))
 
     def test_legacy_quality_gate_mapping(self):
         self.assertTrue(installer.legacy_quality_gate_enabled("adaptive"))

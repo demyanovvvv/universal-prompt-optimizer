@@ -32,7 +32,7 @@ class ManagedFileMapTests(unittest.TestCase):
 
 
 class UninstallPlanTests(unittest.TestCase):
-    def test_complete_uninstall_removes_obsolete_owned_files_and_keeps_neighbors(self):
+    def test_uninstall_removes_recorded_obsolete_files_and_keeps_untracked_files(self):
         from installer.catalog import load_catalog
         from installer.domain import InstallRequest
         from installer.planning import plan_install
@@ -44,15 +44,22 @@ class UninstallPlanTests(unittest.TestCase):
                 mapping = lifecycle.managed_file_map(root, ROOT, scope)
                 owned = [root / ".agents/skills/prompt-optimizer", root / ".claude/skills/prompt-optimizer",
                          mapping["opencode-plugin"][1]]
+                metadata = root / (".prompt-optimizer-install.json" if scope == "project" else ".config/prompt-optimizer/install.json")
+                state = json.loads(metadata.read_text(encoding="utf-8"))
                 for directory in owned:
-                    (directory / "obsolete.txt").write_text("older package file", encoding="utf-8")
+                    obsolete = directory / "obsolete.txt"
+                    obsolete.write_text("older package file", encoding="utf-8")
+                    state["files"].append(obsolete.relative_to(root).as_posix())
+                    (directory / "notes.txt").write_text("my notes", encoding="utf-8")
+                metadata.write_text(json.dumps(state), encoding="utf-8")
                 neighbor = root / ".agents/skills/user/SKILL.md"
                 neighbor.parent.mkdir(parents=True)
                 neighbor.write_text("user skill", encoding="utf-8")
                 execute_plan(plan_install(request, load_catalog(ROOT)), source_root=ROOT, backup=True)
                 execute_plan(lifecycle.build_uninstall_plan(root, ROOT, scope), source_root=ROOT, backup=False)
                 for directory in owned:
-                    self.assertFalse(directory.exists(), directory)
+                    self.assertFalse((directory / "obsolete.txt").exists())
+                    self.assertEqual((directory / "notes.txt").read_text(encoding="utf-8"), "my notes")
                 self.assertEqual(neighbor.read_text(encoding="utf-8"), "user skill")
                 self.assertFalse(list(root.rglob("*.prompt-optimizer.bak")))
                 execute_plan(lifecycle.build_uninstall_plan(root, ROOT, scope), source_root=ROOT, backup=False)
@@ -79,15 +86,26 @@ class UninstallPlanTests(unittest.TestCase):
         kinds = {(operation.kind, operation.path.as_posix()) for operation in plan.operations}
         self.assertIn(("delete_tree_if_matches", "/tmp/project/.agents/skills"), kinds)
         self.assertIn(("delete_block", "/tmp/project/GEMINI.md"), kinds)
-        self.assertIn(("delete_owned_file", "/tmp/project/.gemini/hooks/prompt-preflight.py"), kinds)
+        self.assertIn(("delete_file_if_matches", "/tmp/project/.gemini/hooks/prompt-preflight.py"), kinds)
         self.assertIn(("delete_json_fields", "/tmp/project/.prompt-optimizer.json"), kinds)
 
-    def test_uninstall_removes_modified_installer_owned_files(self):
+    def test_uninstall_without_inventory_removes_only_byte_identical_files(self):
+        # No inventory means no ownership record: a same-named file is only
+        # removed when it is a byte-for-byte package artifact, never because an
+        # edited copy happens to share the managed path.
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             hook = root / ".gemini/hooks/prompt-preflight.py"
             hook.parent.mkdir(parents=True)
             hook.write_text("user-modified", encoding="utf-8")
+            execute_plan(
+                lifecycle.build_uninstall_plan(root, PACKAGE_ROOT, "project"),
+                source_root=PACKAGE_ROOT,
+                backup=False,
+            )
+            self.assertTrue(hook.exists())
+
+            hook.write_bytes((PACKAGE_ROOT / "adapters/gemini-cli/hooks/prompt-preflight.py").read_bytes())
             execute_plan(
                 lifecycle.build_uninstall_plan(root, PACKAGE_ROOT, "project"),
                 source_root=PACKAGE_ROOT,
@@ -101,7 +119,9 @@ class UninstallPlanTests(unittest.TestCase):
         tui = [operation for operation in plan.operations if operation.label == "opencode-tui-plugin"]
         self.assertEqual(len(server), 1)
         self.assertEqual(server[0].kind, "delete_tree_if_matches")
-        self.assertEqual(server[0].params, {"remove_modified": True, "remove_unlisted": True})
+        # Without an inventory only unchanged package files may go.
+        self.assertNotIn("remove_modified", server[0].params)
+        self.assertNotIn("remove_unlisted", server[0].params)
         self.assertTrue(any(operation.kind == "delete_tree_if_matches" and operation.params for operation in tui))
 
     def test_project_windsurf_uninstall_removes_modified_rule(self):
@@ -132,8 +152,6 @@ class UninstallPlanTests(unittest.TestCase):
         self.assertIn(("delete_json_hooks", "/tmp/project/.gemini/settings.json"), project_kinds)
         self.assertIn(("delete_json_plugin_specs", "/tmp/project/.opencode/tui.json"), project_kinds)
         self.assertIn(("delete_json_plugin_specs", "/tmp/project/.opencode/opencode.json"), project_kinds)
-        owner = next(operation for operation in project.operations if operation.label == "opencode-tui-owner")
-        self.assertEqual(owner.kind, "delete_owned_file")
 
         global_plan = lifecycle.build_uninstall_plan(Path("/tmp/home"), PACKAGE_ROOT, "global")
         global_paths = {operation.path.as_posix() for operation in global_plan.operations}

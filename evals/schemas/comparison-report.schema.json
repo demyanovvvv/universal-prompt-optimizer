@@ -10,7 +10,19 @@
     "regressions": {"type": "array", "items": {"type": "string"}},
     "reliabilityRegressions": {"type": "array", "items": {"type": "string"}},
     "latencyRegressions": {"type": "array", "items": {"type": "string"}},
-    "costRegressions": {"type": "array", "items": {"type": "string"}}
+    "costRegressions": {"type": "array", "items": {"type": "string"}},
+    "costUnavailable": {"type": "array", "items": {"type": "string"}},
+    "costCoverage": {
+      "type": "object",
+      "properties": {
+        "comparable": {"type": "integer", "minimum": 0},
+        "baselineAvailable": {"type": "integer", "minimum": 0},
+        "candidateAvailable": {"type": "integer", "minimum": 0},
+        "compared": {"type": "integer", "minimum": 0},
+        "strict": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    }
   },
   "additionalProperties": true
 }

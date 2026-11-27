@@ -129,8 +129,9 @@ def run_provider_cases(
     """Run injected provider calls under an explicit harness mode.
 
     PREVIEW is approval-gated and performs no provider call until approved.
-    The provider receives the original fixture request and mode, leaving prompt
-    optimization and provider-specific payloads to the caller.
+    An unapproved PREVIEW run reports ``passed: false`` because nothing was
+    measured. The provider receives the original fixture request and mode,
+    leaving prompt optimization and provider-specific payloads to the caller.
     """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {sorted(MODES)}")
@@ -228,7 +229,9 @@ def run_provider_cases(
         "failures": failures,
         "caseResults": case_results,
         "summary": summary,
-        "passed": failures == 0 and all(
+        "passed": failures == 0
+        and summary["measured"] == summary["cases"]
+        and all(
             item.get("quality", {}).get("passed", True) for item in case_results
         ),
         "metrics": {
@@ -305,7 +308,7 @@ def run_provider_matrix(
     }
     if input_path is not None:
         report["input"] = mode_reports["OFF"]["input"]
-    report_errors = validate_report(report, "matrix")
+    report_errors = validate_report(report, "matrix", require_fixture_digest=input_path is not None)
     if report_errors:
         raise RuntimeError("generated matrix report violates its contract: " + "; ".join(report_errors))
     return report

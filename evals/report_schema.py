@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import json
+import re
 from typing import Any
 
 
@@ -142,7 +143,7 @@ def _validate_case_result(value: Any, path: str, errors: list[str], *, matrix: b
         _validate_trace(value["trace"], f"{path}.trace", errors)
 
 
-def validate_report(report: Any, kind: str) -> list[str]:
+def validate_report(report: Any, kind: str, *, require_fixture_digest: bool = True) -> list[str]:
     """Return contract errors for a report; valid reports return an empty list."""
     errors: list[str] = []
     if not isinstance(report, dict):
@@ -201,6 +202,11 @@ def validate_report(report: Any, kind: str) -> list[str]:
             errors.append("mode must be matrix")
         if report.get("modes") != ["OFF", "AUTO", "PREVIEW"]:
             errors.append("modes must be [OFF, AUTO, PREVIEW]")
+        if require_fixture_digest or "input" in report:
+            inputs = report.get("input")
+            digest = inputs.get("sha256") if isinstance(inputs, dict) else None
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                errors.append("input.sha256 must be a 64-character lowercase hex digest")
         if not isinstance(report.get("providerCalls"), int) or isinstance(report.get("providerCalls"), bool) or report["providerCalls"] < 0:
             errors.append("providerCalls must be a non-negative integer")
         if not isinstance(report.get("caseResults"), list):

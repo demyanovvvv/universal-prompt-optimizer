@@ -41,6 +41,9 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      - name: Compile OMP runtime for provider shaping tests
+        run: npx tsc -p tsconfig.test.json
+
       - name: Check generated model registry
         run: npm run check:model-registry
 
@@ -63,11 +66,12 @@ jobs:
         run: npm run validate:eval-report -- evals/results/latest.json --kind deterministic
 
       - name: Upload evaluation report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: eval-report-${{ matrix.os }}
           path: evals/results/latest.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Run portable package self-check
@@ -104,11 +108,12 @@ jobs:
         run: npm run validate:eval-report -- evals/results/baseline-gate.json --kind baseline-gate
 
       - name: Upload baseline gate artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mock-baseline
           path: |
             evals/results/matrix.json
             evals/results/baseline-gate.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14

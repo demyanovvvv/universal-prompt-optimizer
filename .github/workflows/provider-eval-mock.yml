@@ -43,11 +43,12 @@ jobs:
         run: python -B -m evals.validate_report evals/results/baseline-gate.json --kind baseline-gate
 
       - name: Upload mock evaluation report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: provider-eval-mock
           path: |
             evals/results/matrix.json
             evals/results/baseline-gate.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14

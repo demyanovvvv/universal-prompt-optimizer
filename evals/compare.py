@@ -20,8 +20,23 @@ def main() -> int:
     parser.add_argument("--min-quality-pass-rate", type=float, default=0.0)
     parser.add_argument("--max-quality-drop", type=float, default=1.0)
     parser.add_argument("--max-latency-increase", type=float, default=1.0)
-    parser.add_argument("--max-cost-increase", type=float, default=1.0)
+    parser.add_argument(
+        "--max-cost-increase",
+        type=float,
+        default=1.0,
+        help="applies only where both reports have positive priced metrics.cost",
+    )
     parser.add_argument("--allow-fixture-change", action="store_true")
+    parser.add_argument(
+        "--require-fixture-digest",
+        action="store_true",
+        help="fail unless both reports carry a valid, matching input.sha256",
+    )
+    parser.add_argument(
+        "--require-cost-metrics",
+        action="store_true",
+        help="fail when comparable cases lack positive priced metrics.cost",
+    )
     parser.add_argument("--run-mode", choices=["OFF", "AUTO", "PREVIEW"])
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -40,6 +55,8 @@ def main() -> int:
             max_latency_increase=args.max_latency_increase,
             max_cost_increase=args.max_cost_increase,
             allow_fixture_change=args.allow_fixture_change,
+            require_fixture_digest=args.require_fixture_digest,
+            require_cost_metrics=args.require_cost_metrics,
             run_mode=args.run_mode,
         )
     except (OSError, json.JSONDecodeError, ValueError) as exc:

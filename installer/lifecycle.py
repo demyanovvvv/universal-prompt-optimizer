@@ -147,79 +147,114 @@ def build_uninstall_plan(root: Path, package_root: Path, scope: str) -> InstallP
     """Return a declarative uninstall plan over managed destinations.
 
     Markdown entries use ``delete_block`` (removes only the installer-owned
-    block), regular files use ``delete_owned_file`` (removes the installer
-    artifact even if it was edited), directory trees remove only managed
-    entries. Managed JSON config fields, hooks and the TUI registration are
-    cleaned explicitly. Runtime state and gitignore cleanup are appended last.
+    block). Files recorded in the inventory use ``delete_owned_file`` (removes
+    the artifact even if edited); without an inventory only byte-identical
+    package copies or marker-owned content are claimed. Directory trees remove
+    only managed entries. Managed JSON config fields, hooks and the TUI
+    registration are cleaned explicitly. Runtime state and gitignore cleanup are
+    appended last.
     """
     targets = uninstall_targets(root, package_root, scope)
     from .state import owned_path, read_state, state_path
     state = read_state(root, scope)
+    has_inventory = state is not None
     owned_files = set(state["files"]) if state else set()
     owns_dsh = bool(state and "deepseek-harness" in state["adapters"])
     native_manifest = (harness.profile_payload_path(root) / "package.json").relative_to(root).as_posix()
     owns_native_dsh = bool(owns_dsh and scope == "global" and state["automatic"]
                            and native_manifest in owned_files)
     operations: list[Operation] = []
-    deferred_trees: list[Operation] = []
+
+    def _tree_owned(destination: Path) -> bool:
+        prefix = destination.relative_to(root).as_posix().rstrip("/") + "/"
+        return any(path.startswith(prefix) for path in owned_files)
+
     if owns_native_dsh:
         operations.append(Operation("delete_dsh_manifest", harness.manifest_path(root),
                                     content=json.dumps({"name": harness.BUNDLE_NAME,
                                                         "spec": harness.DEPENDENCY_SPEC}).encode("utf-8"),
                                     label="DeepSeek Harness native bundle registration"))
+    managed_shared_paths = set()
+    if state and state["automatic"]:
+        adapters = set(state["adapters"])
+        managed_shared_paths.update(destination for logical, (_, destination, _) in targets.items()
+                                    if logical in _BLOCK_LOGICAL and logical.removesuffix("-block") in adapters)
+        if "cursor" in adapters and scope == "project":
+            managed_shared_paths.add(root / ".cursor/hooks.json")
+        if "gemini" in adapters:
+            managed_shared_paths.add(root / ".gemini/settings.json")
+        if "opencode" in adapters:
+            base = root / (".opencode" if scope == "project" else ".config/opencode")
+            managed_shared_paths.update((base / "tui.json", base / "opencode.json"))
+        if adapters.intersection({"cursor", "gemini"}):
+            managed_shared_paths.add(root / ".gitignore")
     for logical, (source, destination, strategy) in targets.items():
-        if logical in _DSH_LOGICAL | {"dsh-plugin-skill", "dsh-profile-plugin-skill", "dsh-overlay"}:
+        dsh_entry = logical in _DSH_LOGICAL or logical in {"dsh-plugin-skill", "dsh-profile-plugin-skill", "dsh-overlay"}
+        if dsh_entry:
             relative = destination.relative_to(root).as_posix()
-            prefix = relative.rstrip("/") + "/"
-            owned = relative in owned_files if logical == "dsh-overlay" else any(
-                path.startswith(prefix) for path in owned_files
-            )
+            owned = relative in owned_files if logical == "dsh-overlay" else _tree_owned(destination)
             if not owns_dsh or not owned:
                 continue
         if strategy == "block":
+            # Managed blocks are delimited by our markers; only our region goes.
             operations.append(Operation("delete_block", destination, source=source, label=logical))
         elif strategy == "config":
+            if has_inventory:
+                # Config files are created only by automatic installs; the
+                # adapter-namespaced file appears only with OpenCode. Skip the
+                # field cleanup when that adapter was never part of the install.
+                installed = bool(state["automatic"]) and (
+                    logical == "shared-config" or "opencode" in state["adapters"])
+                if not installed:
+                    continue
+            # Field-scoped: user keys in the same namespaced files survive.
             operations.append(Operation("delete_json_fields", destination, source=source, label=logical,
                                         params={"fields": list(_CONFIG_FIELDS)}))
         elif strategy == "dir":
             if logical == "opencode-tui-plugin":
+                if has_inventory and not _tree_owned(destination):
+                    continue
                 tui_config = root / (".opencode/tui.json" if scope == "project" else ".config/opencode/tui.json")
                 operations.append(Operation("delete_json_plugin_specs", tui_config, label="opencode-tui-registration",
-                                            params={"specs": [_TUI_PLUGIN_SPEC]}))
-            if logical in _DSH_LOGICAL:
-                params: dict = {"remove_modified": True, "remove_unlisted": True}
-                if logical == "dsh-skills":
-                    params["include"] = ["prompt-optimizer"]
-                deferred_trees.append(Operation("delete_tree_if_matches", destination, source=source,
-                                                label=logical, params=params))
-            elif logical in {"dsh-plugin-skill", "dsh-profile-plugin-skill"}:
-                deferred_trees.append(Operation("delete_tree_if_matches", destination, source=source,
-                                                label=logical,
-                                                params={"remove_modified": True, "remove_unlisted": True,
-                                                        "include": ["prompt-optimizer"]}))
-            elif logical == "opencode-plugin":
+                                            params={"specs": [_TUI_PLUGIN_SPEC], **({} if has_inventory else {
+                                                "owner_directory": destination, "owner_name": _TUI_PLUGIN_NAME,
+                                            })}))
+                # The TUI target is a whole user-shared directory, so its owned
+                # plugin is only removed when the ownership marker establishes it.
+                if not has_inventory:
+                    operations.append(Operation("delete_tree_if_matches", destination, source=source, label=logical,
+                                                params={"owner_name": _TUI_PLUGIN_NAME}))
+                continue
+            if logical == "opencode-plugin":
+                if has_inventory and not _tree_owned(destination):
+                    continue
                 opencode_config = root / (".opencode/opencode.json" if scope == "project" else ".config/opencode/opencode.json")
-                operations.append(Operation("delete_json_plugin_specs", opencode_config, label="opencode-server-registration",
-                                            params={"specs": [_SERVER_PLUGIN_SPEC]}))
-                operations.append(Operation("delete_tree_if_matches", destination, source=source, label=logical,
-                                            params={"remove_modified": True, "remove_unlisted": True}))
-            elif logical == "opencode-tui-plugin":
-                operations.append(Operation("delete_tree_if_matches", destination, source=source, label=logical,
-                                            params={"requires_owner": True, "owner_name": _TUI_PLUGIN_NAME,
-                                                    "remove_modified": True, "remove_unlisted": True}))
-                operations.append(Operation("delete_owned_file", destination / ".prompt-optimizer-owner.json",
-                                            label="opencode-tui-owner"))
-            else:
-                params = {"remove_modified": True}
-                if logical in {"shared-skills", "claude-skills"}:
-                    params.update({"include": ["prompt-optimizer"], "remove_unlisted": True})
-                elif logical == "opencode-commands":
-                    params["include"] = ["prompt.md", "prompt-only.md", "prompt-optimizer.md"]
-                operations.append(Operation("delete_tree_if_matches", destination, source=source,
-                                            label=logical, params=params))
+                operations.append(Operation("delete_json_plugin_specs", opencode_config,
+                                            source=None if has_inventory else source / "index.ts",
+                                            label="opencode-server-registration", params={"specs": [_SERVER_PLUGIN_SPEC]}))
+            params: dict = {}
+            if logical in {"shared-skills", "claude-skills", "dsh-skills", "dsh-plugin-skill", "dsh-profile-plugin-skill"}:
+                # Only the package-owned `prompt-optimizer` subtree of a shared root.
+                params["include"] = ["prompt-optimizer"]
+            elif logical == "opencode-commands":
+                params["include"] = ["prompt.md", "prompt-only.md", "prompt-optimizer.md"]
+            if has_inventory:
+                if not dsh_entry:
+                    # Recorded files are removed individually below. A single
+                    # inventory entry doesn't confer ownership of its neighbors.
+                    continue
+                params["remove_unlisted"] = True
+            # Without an inventory only byte-identical package files are evidence.
+            operations.append(Operation("delete_tree_if_matches", destination, source=source, label=logical, params=params))
         else:
-            operations.append(Operation("delete_owned_file", destination, source=source, label=logical))
-    operations.extend(deferred_trees)
+            relative = destination.relative_to(root).as_posix()
+            if relative in owned_files:
+                # Tracked artifact: remove even when the user edited it.
+                operations.append(Operation("delete_owned_file", destination, source=source, label=logical))
+            elif not has_inventory:
+                # Legacy install without inventory: byte equality is the only
+                # positive evidence; a same-named foreign file is preserved.
+                operations.append(Operation("delete_file_if_matches", destination, source=source, label=logical))
     if scope == "project":
         operations.append(Operation("delete_json_hooks", root / ".cursor/hooks.json", label="cursor-hooks",
                                     params={"events": ["beforeSubmitPrompt"]}))
@@ -227,23 +262,10 @@ def build_uninstall_plan(root: Path, package_root: Path, scope: str) -> InstallP
                                 params={"events": ["BeforeAgent", "BeforeModel"]}))
     operations.append(Operation("delete_block", root / ".gitignore", label="runtime ignores",
                                 params={"start": "# prompt-optimizer:runtime:start", "end": "# prompt-optimizer:runtime:end"}))
-    backup_paths = {operation.path for operation in operations
-                    if operation.kind not in {"delete_tree_if_matches", "delete_dsh_manifest"}}
-    for logical, (source, destination, strategy) in targets.items():
-        if strategy == "dir":
-            if logical in _DSH_LOGICAL | {"dsh-plugin-skill", "dsh-profile-plugin-skill"} and not owns_dsh:
-                continue
-            for source_file in source.rglob("*"):
-                if source_file.is_file():
-                    relative = source_file.relative_to(source)
-                    if destination.name == "skills" and relative.parts[0] != "prompt-optimizer":
-                        continue
-                    if destination.name == "commands" and relative.name not in {"prompt.md", "prompt-only.md", "prompt-optimizer.md"}:
-                        continue
-                    managed_path = (destination / relative).relative_to(root).as_posix()
-                    if logical in _DSH_LOGICAL | {"dsh-plugin-skill", "dsh-profile-plugin-skill"} and managed_path not in owned_files:
-                        continue
-                    backup_paths.add(destination / relative)
+    # Backups of shared files belong to the corresponding managed integration.
+    backup_paths = {operation.path for operation in operations if state and (
+        operation.kind == "delete_json_fields" or operation.path in managed_shared_paths
+    )}
     for path in sorted(backup_paths):
         operations.append(Operation("delete_owned_file", path.with_name(path.name + ".prompt-optimizer.bak"), label="installer backup"))
     for runtime in (

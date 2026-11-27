@@ -107,13 +107,13 @@ def _copy_files(operation: Operation, source_root: Path, transaction: InstallTra
 
 def _is_owned_by_marker(directory: Path, name: str) -> bool:
     marker_path = directory / ".prompt-optimizer-owner.json"
-    if not marker_path.exists():
+    if marker_path.is_symlink() or not marker_path.is_file():
         return False
     try:
         marker = json.loads(marker_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return False
-    return marker.get("schema") == 1 and marker.get("owned") is True and marker.get("path") == name
+    return isinstance(marker, dict) and marker.get("schema") == 1 and marker.get("owned") is True and marker.get("path") == name
 
 
 def _copy_owned_file(operation: Operation, source_root: Path, transaction: InstallTransaction, backup: bool) -> None:
@@ -172,8 +172,7 @@ def _merge_tui(operation: Operation, transaction: InstallTransaction, backup: bo
     current.setdefault("$schema", "https://opencode.ai/tui.json")
     current["plugin"] = plugins
     _backup_once(operation.path, transaction, backup)
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
 
 
 def _merge_ignore(operation: Operation, transaction: InstallTransaction, backup: bool) -> None:
@@ -231,16 +230,16 @@ def _apply_hook(operation: Operation, transaction: InstallTransaction, backup: b
     entries = hooks.setdefault(event, [])
     if not isinstance(entries, list):
         raise ValueError(f"{event} hooks must be an array: {operation.path}")
-    entries[:] = [entry for entry in entries if not (isinstance(entry, dict) and entry.get("owner") == "universal-prompt-optimizer" and entry.get("name") == "prompt-optimizer")]
+    # Remove managed entries at any nesting depth so a repeated install replaces
+    # its own wrapper instead of stacking a duplicate; user hooks survive.
+    entries[:] = _clean_managed_hooks(entries)[0]
     entries.append(hook)
     _backup_once(operation.path, transaction, backup)
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
 
 
 _BLOCK_START = "<!-- prompt-optimizer:auto:start -->"
 _BLOCK_END = "<!-- prompt-optimizer:auto:end -->"
-_MANAGED_HOOK_NAME = "prompt-optimizer"
 _MANAGED_HOOK_OWNER = "universal-prompt-optimizer"
 
 
@@ -252,6 +251,11 @@ def _load_json(path: Path, description: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{description} root must be an object: {path}")
     return value
+
+def _write_json(path: Path, value: dict, transaction: InstallTransaction) -> None:
+    """Record and atomically write a managed JSON object with canonical formatting."""
+    transaction.record(path)
+    atomic_write_bytes(path, (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
 def _delete_block(operation: Operation, transaction: InstallTransaction) -> None:
@@ -311,17 +315,14 @@ def _delete_tree_if_matches(operation: Operation, source_root: Path, transaction
         return
     if not operation.path.is_dir():
         raise ValueError(f"destination is not a directory: {operation.path}")
-    if operation.params and operation.params.get("requires_owner"):
-        if not _is_owned_by_marker(operation.path, operation.params.get("owner_name", operation.path.name)):
+    owner_name = operation.params.get("owner_name") if operation.params else None
+    if owner_name:
+        if not _is_owned_by_marker(operation.path, owner_name):
             return
-        owned_name = operation.params.get("owner_name")
-        owned_path = operation.path / owned_name if isinstance(owned_name, str) else None
-        if owned_path is not None and owned_path.exists():
-            _reject_symlink(owned_path)
-            transaction.record(owned_path)
-            owned_path.unlink()
+        for name in (owner_name, owner_name + ".prompt-optimizer.bak", ".prompt-optimizer-owner.json"):
+            _delete_owned_file(Operation("delete_owned_file", operation.path / name), transaction)
+        return
     include = set(operation.params["include"]) if operation.params and "include" in operation.params else None
-    remove_modified = bool(operation.params and operation.params.get("remove_modified"))
     remove_unlisted = bool(operation.params and operation.params.get("remove_unlisted"))
     candidates = []
     if remove_unlisted:
@@ -340,7 +341,7 @@ def _delete_tree_if_matches(operation: Operation, source_root: Path, transaction
     for source_file, relative, destination in candidates:
         if not destination.exists() or not destination.is_file():
             continue
-        if source_file is not None and not remove_modified and destination.read_bytes() != source_file.read_bytes():
+        if source_file is not None and destination.read_bytes() != source_file.read_bytes():
             continue
         _reject_symlink(destination)
         transaction.record(destination)
@@ -414,15 +415,33 @@ def _delete_json_fields(operation: Operation, transaction: InstallTransaction) -
     if not current:
         _delete_owned_file(operation, transaction)
         return
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
+
+
+def _is_managed_hook(entry) -> bool:
+    """Identify a hook entry owned by this package, including legacy shapes.
+
+    Mirrors :func:`install.is_managed_hook`: an explicit owner marker wins, and
+    legacy installs are recognised by their generated name/command pair. Plain
+    substring or basename matches are never enough.
+    """
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("owner") == _MANAGED_HOOK_OWNER:
+        return True
+    name = entry.get("name")
+    command = str(entry.get("command", ""))
+    return (
+        isinstance(name, str) and name.startswith("prompt-optimizer-v") and "prompt-preflight.py" in command
+        or command.endswith(".cursor/hooks/prompt-optimizer-state.py")
+    )
 
 
 def _clean_managed_hooks(entries: list) -> tuple[list, bool]:
     remaining = []
     changed = False
     for entry in entries:
-        if isinstance(entry, dict) and entry.get("owner") == _MANAGED_HOOK_OWNER and entry.get("name") == _MANAGED_HOOK_NAME:
+        if _is_managed_hook(entry):
             changed = True
             continue
         nested = entry.get("hooks") if isinstance(entry, dict) else None
@@ -464,11 +483,21 @@ def _delete_json_hooks(operation: Operation, transaction: InstallTransaction) ->
     if not current:
         _delete_owned_file(operation, transaction)
         return
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
 
 
 def _delete_json_plugin_specs(operation: Operation, transaction: InstallTransaction) -> None:
+    params = operation.params or {}
+    owner_directory = params.get("owner_directory")
+    if owner_directory is not None:
+        _reject_symlink(owner_directory)
+        if not _is_owned_by_marker(owner_directory, params["owner_name"]):
+            return
+    if operation.source is not None:
+        plugin = operation.path.parent / params["specs"][0]
+        _reject_symlink(plugin)
+        if not plugin.is_file() or plugin.read_bytes() != operation.source.read_bytes():
+            return
     specs = list(operation.params.get("specs", ())) if operation.params else []
     if not operation.path.exists():
         return
@@ -488,8 +517,7 @@ def _delete_json_plugin_specs(operation: Operation, transaction: InstallTransact
     if not current:
         _delete_owned_file(operation, transaction)
         return
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
 
 
 def _merge_json_plugin_specs(operation: Operation, transaction: InstallTransaction, backup: bool) -> None:
@@ -509,8 +537,7 @@ def _merge_json_plugin_specs(operation: Operation, transaction: InstallTransacti
     plugins.append(spec)
     current["plugin"] = plugins
     _backup_once(operation.path, transaction, backup)
-    transaction.record(operation.path)
-    atomic_write_bytes(operation.path, (json.dumps(current, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _write_json(operation.path, current, transaction)
 
 
 def _apply(operation: Operation, source_root: Path, transaction: InstallTransaction, backup: bool) -> None:

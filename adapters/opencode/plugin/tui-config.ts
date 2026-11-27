@@ -2,10 +2,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync,
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import type { Settings } from "./types"
-import { CONFIG_SCHEMA_VERSION, DEFAULT_SETTINGS, hasInvalidManagedFields } from "./config-contract"
+import { CONFIG_SCHEMA_VERSION, DEFAULT_SETTINGS, hasInvalidManagedFields, normalizeQualityGate } from "./config-contract"
 
 export type ConfigTarget = "global" | "project" | "session"
-const managedKeys = ["schemaVersion", "behavior", "scope", "qualityGate", "unsupportedModel"] as const
 
 export function configPathForTarget(projectRoot: string, target: ConfigTarget, home = homedir()): string | undefined {
   if (target === "session") return undefined
@@ -58,7 +57,13 @@ export function updateManagedConfig(path: string, patch: Partial<Settings>): Rec
 }
 
 export function managedSettingsFromConfig(value: Record<string, unknown>): Partial<Settings> {
-  return Object.fromEntries(managedKeys.filter(key => key !== "schemaVersion" && key in value).map(key => [key, value[key]])) as Partial<Settings>
+  const settings: Partial<Settings> = {}
+  if (value.behavior === "auto" || value.behavior === "preview" || value.behavior === "off") settings.behavior = value.behavior
+  if (value.scope === "first" || value.scope === "all") settings.scope = value.scope
+  const gate = normalizeQualityGate(value.qualityGate)
+  if (gate !== undefined) settings.qualityGate = gate
+  if (value.unsupportedModel === "skip" || value.unsupportedModel === "generic") settings.unsupportedModel = value.unsupportedModel
+  return settings
 }
 
 export function loadSessionSettings(sessionID: string, home = homedir()): Partial<Settings> {

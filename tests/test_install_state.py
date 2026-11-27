@@ -116,5 +116,94 @@ class InstallStateTests(unittest.TestCase):
             self.assertFalse(any(p.is_file() for p in root.rglob('*')))
 
 
+    def test_omp_only_uninstall_preserves_other_adapter_artifacts(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            catalog = load_catalog(ROOT)
+            execute_plan(plan_install(InstallRequest(root, "project", frozenset({"omp"}), automatic=True), catalog),
+                         source_root=ROOT)
+            foreign_rule = root / ".windsurf/rules/prompt-optimizer.md"
+            foreign_rule.parent.mkdir(parents=True)
+            foreign_rule.write_text("# My own workspace rule\n", encoding="utf-8")
+            user_doc = root / ".codex/AGENTS.md"
+            user_doc.parent.mkdir(parents=True, exist_ok=True)
+            user_doc.write_text("# user codex guide\n", encoding="utf-8")
+            settings = root / ".gemini/settings.json"
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            user_hook = {"type": "command", "command": "my-own-hook"}
+            settings.write_text(json.dumps({"hooks": {"BeforeAgent": [user_hook]}}), encoding="utf-8")
+            opencode = root / ".opencode"
+            opencode.mkdir()
+            foreign_config = {"plugin": ["./plugins/prompt-optimizer/index.ts"]}
+            (opencode / "opencode.json").write_text(json.dumps(foreign_config), encoding="utf-8")
+
+            execute_plan(build_uninstall_plan(root, ROOT, "project"), source_root=ROOT, backup=False)
+
+            self.assertFalse((root / ".omp/extensions/prompt-optimizer/index.ts").exists())
+            self.assertFalse((root / ".agents/skills/prompt-optimizer/SKILL.md").exists())
+            self.assertFalse((root / ".prompt-optimizer-install.json").exists())
+            self.assertEqual(foreign_rule.read_text(encoding="utf-8"), "# My own workspace rule\n")
+            self.assertEqual(user_doc.read_text(encoding="utf-8"), "# user codex guide\n")
+            self.assertEqual(json.loads(settings.read_text(encoding="utf-8")),
+                             {"hooks": {"BeforeAgent": [user_hook]}})
+
+            # A second uninstall over the same root is a no-op for user content.
+            execute_plan(build_uninstall_plan(root, ROOT, "project"), source_root=ROOT, backup=False)
+            self.assertEqual(foreign_rule.read_text(encoding="utf-8"), "# My own workspace rule\n")
+            self.assertEqual(json.loads((opencode / "opencode.json").read_text(encoding="utf-8")), foreign_config)
+
+    def test_uninstall_without_inventory_uses_only_positive_evidence(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            foreign_rule = root / ".windsurf/rules/prompt-optimizer.md"
+            foreign_rule.parent.mkdir(parents=True)
+            foreign_rule.write_text("# user workspace rule\n", encoding="utf-8")
+            legacy_rule = root / ".cursor/rules/prompt-optimizer.mdc"
+            legacy_rule.parent.mkdir(parents=True)
+            legacy_rule.write_bytes((ROOT / "adapters/cursor/rules/prompt-optimizer.mdc").read_bytes())
+            modified_hook = root / ".gemini/hooks/prompt-preflight.py"
+            modified_hook.parent.mkdir(parents=True)
+            modified_hook.write_text("# user edited hook\n", encoding="utf-8")
+            settings = root / ".gemini/settings.json"
+            user_hook = {"hooks": [{"type": "command", "command": "keep-me"}]}
+            managed_hook = {"hooks": [{"name": "prompt-optimizer", "owner": "universal-prompt-optimizer",
+                                       "type": "command", "command": "python -B -c x", "timeout": 5000}]}
+            settings.write_text(json.dumps({"custom": True, "hooks": {"BeforeAgent": [user_hook, managed_hook]}}),
+                                encoding="utf-8")
+
+            execute_plan(build_uninstall_plan(root, ROOT, "project"), source_root=ROOT, backup=False)
+
+            # Same-named foreign files and edited legacy files survive; only the
+            # byte-identical package artifact and the marker-owned hook are removed.
+            self.assertEqual(foreign_rule.read_text(encoding="utf-8"), "# user workspace rule\n")
+            self.assertEqual(modified_hook.read_text(encoding="utf-8"), "# user edited hook\n")
+            self.assertFalse(legacy_rule.exists())
+            value = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertTrue(value["custom"])
+            self.assertEqual(value["hooks"]["BeforeAgent"], [user_hook])
+
+    def test_repeated_install_replaces_nested_gemini_hooks(self):
+        for scope in ("project", "global"):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as raw:
+                root = Path(raw)
+                settings = root / ".gemini/settings.json"
+                settings.parent.mkdir(parents=True)
+                user_wrapper = {"hooks": [{"name": "user", "type": "command", "command": "user-cmd"}]}
+                settings.write_text(json.dumps({"hooks": {"BeforeAgent": [user_wrapper]}}), encoding="utf-8")
+                catalog = load_catalog(ROOT)
+                request = InstallRequest(root, scope, frozenset({"gemini"}), automatic=True)
+                for _ in range(2):
+                    execute_plan(plan_install(request, catalog), source_root=ROOT)
+
+                value = json.loads(settings.read_text(encoding="utf-8"))
+                before_agent = value["hooks"]["BeforeAgent"]
+                self.assertEqual(before_agent[0], user_wrapper)
+                managed = [entry for entry in before_agent
+                           if any(isinstance(inner, dict) and inner.get("owner") == "universal-prompt-optimizer"
+                                  for inner in entry.get("hooks", []))]
+                self.assertEqual(len(managed), 1)
+                self.assertEqual(sum(1 for entry in before_agent if entry == user_wrapper), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

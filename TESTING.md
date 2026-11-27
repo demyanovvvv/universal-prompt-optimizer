@@ -128,8 +128,16 @@ run/quality/metrics/trace blocks and the fixture digest. Regenerate it only for
 intentional changes with `npm run update:evals:baseline`.
 
 The manual real-provider workflow accepts that artifact name and its workflow run
-ID as the baseline, then writes the candidate report to the same `matrix.json`
-path before comparing the selected mode.
+ID as the baseline, compiles the OMP runtime, and verifies offline production
+shaping before spending provider calls. Each mode then sends the same fixture
+request with mode-specific production system guidance, and the candidate report
+is written to the same `matrix.json` path before comparing the selected mode with
+a required matching fixture digest. Cost thresholds are not claimed: the HTTP
+adapter reports no price, so comparisons show `costCoverage`/`costUnavailable`
+and only a provider with real priced `metrics.cost` can opt into
+`--require-cost-metrics`. Both provider workflows upload their reports with
+`if: always()` so a failed run still exposes the matrix, baseline-gate, or
+comparison artifact.
 - Real project-scope installation for all ten adapters.
 - Existing Prompt Optimizer JSON plus unrelated custom fields survives an update.
 - Cursor `scope=first`: first generation active, second inactive.
@@ -163,7 +171,11 @@ path before comparing the selected mode.
   legacy booleans remain accepted.
 - Hook command planning covers global Gemini script location and Windows quoting.
 - Gemini routing covers every canonical alias and supported profile output.
-- Project Windsurf uninstall removes unchanged rules and preserves user edits.
+- Project Windsurf uninstall removes rules recorded in the installation inventory
+  (including edited copies) and leaves a same-named rule that was never installed.
+- Uninstall without installation metadata claims only byte-identical package
+  copies or marker-owned TUI/plugin content; unrelated same-named files and
+  user-owned sibling directories outside the package subtree survive.
 - DeepSeek Harness checks deploy self-contained native bundles with canonical skills. Global automatic installation registers the Desktop dependency and bundle selection; project CLI installation retains its explicit overlay. Cover preserved disabled state, unrelated profile fields/patch text, malformed manifests, foreign-package collisions, rollback, locks, symlinks and dry-run in `tests/test_deepseek_harness_desktop.py` and the existing installer tests. Runtime tests exercise the installed JavaScript with captured model selection, all canonical aliases, unknown/generic routes, AUTO/PREVIEW/OFF, exact quality gates, malformed global/project configuration and durable first-turn scope across tool steps and resume. Icon and English/Russian display metadata use the host's package/locale APIs. The adapter uses no provider or telemetry clients; actual Desktop/host-service checks must be reported separately from deterministic service-contract tests.
 - OpenCode session duplicate protection does not discard a new turn merely because
   its text matches the previous turn; the current prompt is reserved before the

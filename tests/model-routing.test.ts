@@ -149,7 +149,7 @@ function piHook() {
     exports,
     require: (id: string) => {
       if (id === "typebox") return { Type: { Object: () => ({}), String: () => ({}) } }
-      if (id === "node:fs") return { existsSync: () => false, readFileSync: require(id).readFileSync }
+      if (id === "node:fs") return { existsSync: () => false, readFileSync: require(id).readFileSync, statSync: require(id).statSync }
       if (id === "../model-registry") return routingExports
       return require(id)
     },

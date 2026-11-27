@@ -127,11 +127,30 @@ class BaselineRoundTripTests(unittest.TestCase):
                 json.dumps(summarize_matrix(_build_report())), encoding="utf-8"
             )
             changed = _build_report()
-            changed["input"]["sha256"] = "def"
+            changed["input"]["sha256"] = "d" * 64
             candidate_path.write_text(json.dumps(changed), encoding="utf-8")
             result = evaluate(baseline_path, candidate_path)
             self.assertFalse(result["passed"])
             self.assertTrue(any("fixture digest changed" in error for error in result["errors"]))
+
+    def test_gate_rejects_missing_or_malformed_candidate_input(self):
+        with TemporaryDirectory() as raw:
+            directory = Path(raw)
+            baseline_path = directory / "baseline.json"
+            candidate_path = directory / "candidate.json"
+            baseline_path.write_text(json.dumps(summarize_matrix(_build_report())), encoding="utf-8")
+            for invalid_input in (None, ["invalid"], {"sha256": "short"}):
+                with self.subTest(input=invalid_input):
+                    candidate = _build_report()
+                    if invalid_input is None:
+                        candidate.pop("input")
+                    else:
+                        candidate["input"] = invalid_input
+                    candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
+                    result = evaluate(baseline_path, candidate_path)
+                    self.assertFalse(result["passed"])
+                    self.assertTrue(any("candidate fixture digest is missing or invalid" in error
+                                        for error in result["errors"]))
 
     def test_gate_passes_on_unchanged_matrix(self):
         with TemporaryDirectory() as raw:

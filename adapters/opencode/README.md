@@ -3,7 +3,7 @@
 Start with [Usage](../../USAGE.md) or [Руководство пользователя](../../USAGE.ru.md)
 for installation, first tasks, settings, updates, and troubleshooting.
 
-Strongest integration. The server plugin uses OpenCode v1 `chat.message` and
+The server plugin uses OpenCode v1 `chat.message` and
 `experimental.chat.system.transform` hooks, so the profile is selected from the
 resolved model immediately before dispatch without relying on provider prefixes.
 The plugin also keeps a separate native TUI target for compact status and
@@ -40,25 +40,23 @@ The TUI plugin is registered in `tui.json` as:
 {"plugin":["./plugins/prompt-optimizer-tui/prompt-optimizer.tsx"]}
 ```
 
-It exposes `/prompt-optimizer`, `Ctrl+P` → command palette → the
-`Prompt Optimizer` group (menu, settings, status), and `Ctrl+Shift+P` as a
+It exposes `/po` for settings, `Ctrl+P` → command palette → the
+`Prompt Optimizer` group (menu, settings, local status), and `Ctrl+Shift+P` as a
 shortcut that opens settings directly. The palette menu is structured and shows
 the current value of every setting as a subtitle. The compact status chip uses
-`● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, `◇ PO GENERIC`, or `! PO CONFIG`; `*` marks a
-session override. The settings dialog can save Behavior, Scope, Quality gate,
+`● PO AUTO`, `◐ PO PREVIEW`, `○ PO OFF`, or `! PO CONFIG`; `*` marks a setting saved
+to the Session target in the TUI. The settings dialog can save Behavior, Scope, Quality gate,
 and Unsupported model to Session, Project, or Global targets. Project settings
 are stored in `.opencode/prompt-optimizer.json`, global settings in
 `~/.config/opencode/prompt-optimizer.json`, and session settings in the bounded
-per-session bridge under `~/.config/opencode/prompt-optimizer-sessions/`; a saved session override remains
-active until changed or cleared with `/prompt-optimizer reset`. Session control
-commands remain available. `/po-status` opens a native TUI
-information dialog with the resolved settings and available model/profile
-diagnostics instead of writing the status into the chat. The status output
-reports the resolved profile, match source, and that OpenCode v1 PREVIEW is
-model-guided rather than a host-enforced execution barrier. The GPT-6 Sol
-profile also applies bounded inspection for long repository analysis and must
-emit the requested report or an explicit blocking reason once its acceptance
-evidence is sufficient.
+per-session bridge under `~/.config/opencode/prompt-optimizer-sessions/`. Changes
+to that file apply on the next turn. Temporary slash-command overrides take
+precedence for the fields they set; `/prompt-optimizer reset` clears both kinds.
+`/po-status` opens a native dialog for local settings and configuration validity.
+It does not read in-memory server overrides or per-turn decisions. Use
+`/prompt-optimizer status` for effective server settings, model/profile and
+match-source diagnostics, and `/prompt-optimizer explain` for the latest decision.
+OpenCode v1 PREVIEW remains model-guided, not a host-enforced execution barrier.
 
 The installer deploys one shared `prompt-optimizer` skill and three Markdown
 commands: `/prompt`, `/prompt-only`, and `/prompt-optimizer`. Per-model skills
