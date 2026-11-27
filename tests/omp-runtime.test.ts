@@ -34,13 +34,26 @@ function harness(t: TestContext, config: unknown = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   t.mock.method(require("node:os"), "homedir", () => root)
   writeFileSync(join(root, ".prompt-optimizer.json"), JSON.stringify(config))
-  const handlers: Record<string, (event: { systemPrompt: string }, ctx: RuntimeContext) => Promise<{ systemPrompt: string } | void>> = {}
+  type StartEvent = { systemPrompt: string | string[]; prompt?: string }
+  const handlers: Record<string, (event: StartEvent, ctx: RuntimeContext) => Promise<{ systemPrompt: StartEvent["systemPrompt"] } | void>> = {}
   let tool!: RuntimeTool
-  let command!: RuntimeCommand
+  const commands: Record<string, RuntimeCommand> = {}
   const schema = { object: (shape: unknown) => shape, string: () => ({ describe: () => ({ type: "string" }) }) }
-  omp({ zod: schema, on: (name: string, fn: typeof handlers[string]) => { handlers[name] = fn }, registerTool: (value: RuntimeTool) => { tool = value }, registerCommand: (_name: string, value: RuntimeCommand) => { command = value } })
-  const ctx: RuntimeContext = { cwd: root, model: { id: "gpt-6-sol", provider: "test" }, hasUI: true, sessionManager: { getSessionId: () => "same-id" }, ui: { notify() {}, confirm: async () => true, editor: async () => undefined } }
-  return { handlers, tool, command, ctx, root, start: () => handlers.before_agent_start({ systemPrompt: "HOST POLICY" }, ctx) }
+  const submitted = t.mock.fn<(text: string) => Promise<void>>(async () => {})
+  const display = t.mock.fn()
+  const sideTurn = t.mock.fn(async (_options: { promptText: string; dedupeReply: false }) => ({ replyText: "Reusable prompt" }))
+  const notify = t.mock.fn()
+  omp({ zod: schema, on: (name: string, fn: typeof handlers[string]) => { handlers[name] = fn }, registerTool: (value: RuntimeTool) => { tool = value }, registerCommand: (name: string, value: RuntimeCommand) => { commands[name] = value }, sendUserMessage: submitted, sendMessage: display })
+  const ctx = { cwd: root, model: { id: "gpt-6-sol", provider: "test" }, hasUI: true, sessionManager: { getSessionId: () => "same-id" }, ui: { notify, confirm: async () => true, editor: async (): Promise<string | undefined> => undefined }, isIdle: () => true, hasPendingMessages: () => false, runEphemeralTurn: sideTurn }
+  const startNative = (prompt = "") => handlers.before_agent_start({ systemPrompt: ["HOST POLICY", "HOST TOOLS"], prompt }, ctx)
+  const start = async () => {
+    const result = await startNative()
+    if (result) {
+      assert.ok(Array.isArray(result.systemPrompt))
+      return { systemPrompt: result.systemPrompt.join("\n\n") }
+    }
+  }
+  return { handlers, tool, command: commands["prompt-optimizer"], commands, ctx, root, start, startNative, submitted, display, sideTurn, notify }
 }
 
 test("OMP registers native zod tool and preserves host prompt with exact routing", async t => {
@@ -48,7 +61,7 @@ test("OMP registers native zod tool and preserves host prompt with exact routing
   assert.deepEqual(h.tool.parameters, { optimized_prompt: { type: "string" } })
   const result = await h.start()
   assert.ok(result)
-  assert.match(result.systemPrompt, /^HOST POLICY\n\n/)
+  assert.match(result.systemPrompt, /^HOST POLICY\n\nHOST TOOLS\n\n/)
   assert.match(result.systemPrompt, /GPT-6 Sol/)
   h.ctx.model = { id: "unknown", provider: "sol" }
   assert.equal(await h.start(), undefined)
@@ -218,4 +231,66 @@ test("OMP generic fallback stays model-agnostic for a newly supported leaf", asy
   assert.match(result.systemPrompt, /^HOST POLICY\n\n/)
   assert.match(result.systemPrompt, /Neutral model fallback/)
   assert.doesNotMatch(result.systemPrompt, /Muse Wonder/)
+})
+
+test("/prompt honors PREVIEW even after the automatic first turn", async t => {
+  const h = harness(t, { behavior: "preview", scope: "first" })
+  await h.startNative()
+  const task = "Review `src/a.ts`.\nDo not edit files.  "
+  await h.commands.prompt.handler(task, h.ctx)
+  const [input] = h.submitted.mock.calls[0].arguments
+  assert.equal(input, task)
+  const result = await h.startNative(input)
+  assert.ok(result && Array.isArray(result.systemPrompt))
+  assert.deepEqual(result.systemPrompt.slice(0, 2), ["HOST POLICY", "HOST TOOLS"])
+  assert.match(result.systemPrompt[2], /GPT-6 Sol/)
+  assert.match(result.systemPrompt[2], /PREVIEW MODE/)
+  const preview = () => h.tool.execute("id", { optimized_prompt: input }, undefined, undefined, h.ctx)
+  assert.deepEqual((await preview()).details, { approved: true, prompt: input })
+  assert.equal((await preview()).details.approved, false)
+  assert.equal(await h.startNative("ordinary request"), undefined)
+  assert.equal((await preview()).details.approved, false)
+  assert.equal(h.sideTurn.mock.callCount(), 0)
+})
+test("/prompt works when automatic shaping is off but does not steer a live turn", async t => {
+  const h = harness(t, { behavior: "off" })
+  assert.equal(await h.startNative(), undefined)
+  h.ctx.isIdle = () => false
+  await h.commands.prompt.handler("Fix the login test.", h.ctx)
+  assert.equal(h.submitted.mock.callCount(), 0)
+  h.ctx.isIdle = () => true
+  await h.commands.prompt.handler("Fix the login test.", h.ctx)
+  assert.equal(h.submitted.mock.calls[0].arguments[0], "Fix the login test.")
+  const result = await h.startNative(h.submitted.mock.calls[0].arguments[0])
+  assert.ok(result)
+  assert.match(result.systemPrompt[2], /AUTO MODE/)
+})
+test("/prompt-only uses the active profile and displays a side-turn result without starting a main turn", async t => {
+  const h = harness(t, { behavior: "preview", qualityGate: "light" })
+  h.ctx.model.id = "google/gemini-4-neon"
+  const task = "Review `src/a.ts`.\nDo not execute any commands."
+  await h.commands["prompt-only"].handler(task, h.ctx)
+  const [request] = h.sideTurn.mock.calls[0].arguments
+  assert.equal(request.dedupeReply, false)
+  assert.equal("tools" in request, false)
+  assert.match(request.promptText, /Gemini 4 Neon/)
+  assert.match(request.promptText, /Selected quality gate: LIGHT/)
+  assert.match(request.promptText, /Do not perform the task or call tools/)
+  assert.ok(request.promptText.endsWith(task))
+  assert.equal(h.submitted.mock.callCount(), 0)
+  assert.deepEqual(h.display.mock.calls[0].arguments, [
+    { customType: "prompt-optimizer-result", content: "Reusable prompt", display: true, excludeFromContext: true },
+    { triggerTurn: false },
+  ])
+})
+
+test("manual commands fail closed on malformed settings or unsupported models with skip", async t => {
+  const h = harness(t, { qualityGate: "invalid" })
+  for (const name of ["prompt", "prompt-only"]) await h.commands[name].handler("Review the change", h.ctx)
+  writeFileSync(join(h.root, ".prompt-optimizer.json"), JSON.stringify({ unsupportedModel: "skip" }))
+  h.ctx.model.id = "unknown-model"
+  for (const name of ["prompt", "prompt-only"]) await h.commands[name].handler("Review the change", h.ctx)
+  assert.equal(h.submitted.mock.callCount(), 0)
+  assert.equal(h.sideTurn.mock.callCount(), 0)
+  assert.equal(h.notify.mock.callCount(), 4)
 })

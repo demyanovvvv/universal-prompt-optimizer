@@ -77,7 +77,7 @@ rewriting model, and it does not guarantee that the resulting implementation is 
 
 ## 3. Use manual commands
 
-OpenCode installs these commands:
+OMP and OpenCode expose these commands:
 
 | Command | Result |
 |---|---|
@@ -92,8 +92,9 @@ Example:
 ```
 
 Model profiles are selected internally; model-specific commands are unnecessary.
-Other hosts expose different command/skill entry points: follow the matching
-[adapter README](README.md#supported-agents), not OpenCode-specific instructions.
+In OMP, `/prompt` runs in an idle session and follows the configured PREVIEW mode.
+`/prompt-only` uses an ephemeral side turn with the active model and an explicit instruction not to execute the task or call tools. See the [OMP guide](adapters/omp/README.md).
+For other hosts, follow the matching [adapter README](README.md#supported-agents).
 
 ## 4. Choose behavior and quality
 

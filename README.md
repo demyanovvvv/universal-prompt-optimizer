@@ -76,11 +76,10 @@ With automatic integration enabled, send an ordinary request:
 Fix the failing login test. Preserve the public API and run the relevant tests.
 ```
 
+In OMP and OpenCode, use `/prompt-only <task>` to obtain a reusable prompt without
+executing the task, or `/prompt <task>` for manual optimization and execution.
 In OMP, `/prompt-optimizer status` inspects the extension and
 `/prompt-optimizer auto|preview|off` changes the mode for the current session.
-
-In OpenCode, use `/prompt-only <task>` to obtain a reusable prompt without
-executing the task, or `/prompt <task>` for manual optimization and execution.
 Use `/po-status` to inspect native integration and `/po` to open settings.
 Commands vary by host; see the [usage guide](USAGE.md) for examples, configuration,
 updates, removal, and troubleshooting.

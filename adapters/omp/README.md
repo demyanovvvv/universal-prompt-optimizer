@@ -11,6 +11,16 @@ Model aliases recognized by the registry receive the same guidance as their cano
 
 `scope: "first"` means the first submitted agent-start turn in the extension session, including turns skipped because the model is unsupported or behavior is OFF. Factory-local state prevents OMP child sessions from inheriting another factory's overrides or counters. Shutdown clears state and session tracking is bounded.
 
+## Manual commands
+
+| Command | Result |
+|---|---|
+| `/prompt <task>` | Optimize and execute in an idle session. Uses the normal OMP turn and its approvals, including Prompt Optimizer PREVIEW when selected. |
+| `/prompt-only <task>` | Return the optimized prompt without executing the task. Uses an ephemeral side turn with the active model and current conversation; the request itself forbids task execution and tool calls. |
+| `/prompt-optimizer auto\|preview\|off\|status` | Inspect or change the mode for the current session. |
+
+Both task commands use the configured quality gate and model routing even when automatic shaping is off or its first-turn scope is exhausted. They do not run with invalid configuration or when `unsupportedModel: "skip"` excludes the active model. `/prompt-only` requires OMP's ephemeral-turn API and makes a model request using the host's configured provider. The result is displayed in the host transcript but excluded from later model context.
+
 ## PREVIEW boundary
 
 PREVIEW asks the model to call `prompt_optimizer_preview` before mutating or external work. The tool displays the exact proposed prompt for confirmation; declining opens an editor, and submitting non-empty edited text approves that text. Cancelling the editor rejects execution. A turn receives at most one interactive preview. Without an interactive UI, the tool returns an unavailable result instructing the model to print the prompt and wait for explicit confirmation.
@@ -19,6 +29,6 @@ This is a model-mediated workflow, **not a mandatory tool-execution sandbox**: t
 
 ## Privacy and maintenance
 
-No extra LLM request, network client, telemetry, or raw-prompt filesystem persistence is added. Preview text travels through the normal host tool result and may therefore appear in ordinary session history. Session bookkeeping stores only IDs, counters, and behavior overrides.
+The extension adds no network client, telemetry, or raw-prompt filesystem storage. Automatic shaping and `/prompt` need no separate model request to rewrite the prompt. Preview text and command output may appear in ordinary host session history. Session bookkeeping stores only IDs, counters, and behavior overrides.
 
 The Pi adapter contains the canonical shared runtime. OMP carries a generated, self-contained copy for deployment; regenerate/check it together with model-registry outputs. Runtime behavior coverage lives in `tests/omp-runtime.test.ts`; run `npm run verify:ts`, `npm run test:runtime`, and `npm run check:model-registry` after integration.

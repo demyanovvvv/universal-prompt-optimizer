@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -211,6 +212,42 @@ class CompiledOmpShapingTests(unittest.TestCase):
         self.assertTrue(preview["applied"])
         self.assertIn("PREVIEW MODE", preview["systemPrompt"])
         self.assertNotEqual(auto["systemPrompt"], preview["systemPrompt"])
+
+    def test_cli_compares_the_pinned_production_gates_without_credentials(self):
+        model = "gpt-6.2-sol"
+        environment = dict(os.environ, OMP_OPTIMIZER_RUNTIME=str(COMPILED_RUNTIME))
+        environment.pop("OPENAI_API_KEY", None)
+        environment.pop("OMP_EVAL_NODE", None)
+        completed = subprocess.run(
+            [sys.executable, "-B", "-m", "evals.openai_cli", "--compare-quality-gates", model],
+            cwd=ROOT,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+        )
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads(completed.stdout)
+        self.assertEqual(report["providerCalls"], 0)
+        self.assertFalse(report["semanticQualityEvaluated"])
+        self.assertEqual(set(report["gates"]), {"pass", "full"})
+        sizes = {}
+        for gate in ("pass", "full"):
+            with self.subTest(gate=gate):
+                prompt = shape_system_prompt(
+                    "AUTO", model, runtime=COMPILED_RUNTIME, node=NODE, gate=gate,
+                )["systemPrompt"]
+                self.assertIn(f"Selected quality gate: {gate.upper()}.", prompt)
+                encoded = prompt.encode("utf-8")
+                sizes[gate] = len(encoded)
+                stats = report["gates"][gate]
+                self.assertEqual(stats["systemPromptSha256"], hashlib.sha256(encoded).hexdigest())
+                self.assertEqual(stats["systemPromptBytes"], sizes[gate])
+                self.assertNotIn(json.dumps(prompt, ensure_ascii=False), completed.stdout)
+
+        self.assertEqual(report["fullMinusPassBytes"], sizes["full"] - sizes["pass"])
 
     def test_gate_comparison_does_not_measure_an_unsupported_model(self):
         with self.assertRaisesRegex(ShapingError, "did not apply PASS guidance"):

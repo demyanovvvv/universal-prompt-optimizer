@@ -1,5 +1,5 @@
 // Shared runtime mirrored from the Pi adapter; keep behavior changes synchronized.
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { resolvePiProfile, type Profile } from "./model-registry"
@@ -11,17 +11,25 @@ export type RuntimeContext = {
   sessionManager?: { getSessionId?(): string }
   ui: { notify(message: string, level: string): void; confirm(title: string, prompt: string): Promise<boolean>; editor(title: string, prompt: string): Promise<string | undefined> }
 }
+export type RuntimeStartEvent = { systemPrompt: RuntimeSystemPrompt; prompt?: string }
 type RuntimeResult = { content: { type: string; text: string }[]; details: { approved: boolean; prompt?: string } }
 export type RuntimeTool = { name: string; label: string; description: string; parameters: unknown; execute(id: string, params: { optimized_prompt: string }, signal: AbortSignal | undefined, update: unknown, ctx: RuntimeContext): Promise<RuntimeResult> }
 export type RuntimeCommand = { description: string; handler(args: string, ctx: RuntimeContext): Promise<void> }
+export type RuntimeSystemPrompt = string | string[]
 export type RuntimeAPI = {
-  on(name: string, handler: (event: { systemPrompt: string }, ctx: RuntimeContext) => Promise<{ systemPrompt: string } | void>): void
+  on(name: string, handler: (event: RuntimeStartEvent, ctx: RuntimeContext) => Promise<{ systemPrompt: RuntimeSystemPrompt } | void>): void
   registerTool(tool: RuntimeTool): void
   registerCommand(name: string, command: RuntimeCommand): void
 }
 type Behavior = "auto" | "preview" | "off"
 type Scope = "first" | "all"
 type QualityGate = "pass" | "light" | "full" | "adaptive"
+export type OptimizerSettings = { behavior: Behavior; scope: Scope; qualityGate: QualityGate; unsupportedModel: "skip"|"generic"; invalid: boolean }
+export type ManualOptimizer = {
+  manualGuidance(ctx: RuntimeContext): string | undefined
+  markManualPrompt(ctx: RuntimeContext): void
+  cancelManualPrompt(ctx: RuntimeContext): void
+}
 const BASE_COMMON = `Preserve intent, exact literals, hard constraints, project rules, required verification and approval boundaries; do not invent requirements. Keep prompts as lean as the task/model permits. Native Reasoning First: no hidden-CoT requests or generic 'think step by step'. User instructions override this preflight.`
 const BASE_GATE = `Prompt Optimizer v5.19: apply the selected PASS/LIGHT/FULL gate. ${BASE_COMMON}`
 const FULL_ELIGIBILITY = `genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work.`
@@ -103,12 +111,20 @@ function readConfig(paths: string[], cache: Map<string, ConfigFileSnapshot>): Co
   let data: Record<string, unknown> = {}
   let invalid = false
   for (const path of paths) {
-    if (!existsSync(path)) {
+    let stat: { mtimeNs: bigint; ctimeNs: bigint; size: bigint; ino: bigint } | undefined
+    try {
+      stat = statSync(path, { bigint: true })
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        cache.delete(path)
+        continue
+      }
       cache.delete(path)
+      invalid = true
       continue
     }
     try {
-      const stat = statSync(path, { bigint: true })
       let snapshot = cache.get(path)
       if (!snapshot || snapshot.mtimeNs !== stat.mtimeNs || snapshot.ctimeNs !== stat.ctimeNs
         || snapshot.size !== stat.size || snapshot.ino !== stat.ino) {
@@ -144,10 +160,12 @@ function readConfig(paths: string[], cache: Map<string, ConfigFileSnapshot>): Co
   return { data, invalid }
 }
 
-export function registerOptimizer(pi: RuntimeAPI, parameters: unknown) {
+export function registerOptimizer(pi: RuntimeAPI, parameters: unknown): ManualOptimizer {
 const sessionBehaviors = new Map<string, Behavior>()
 const sessionTurns = new Map<string, number>()
 const previewedTurns = new Map<string, number>()
+const manualPreviewSessions = new Set<string>()
+const manualPrompts = new Set<string>()
 
 const configCache = new Map<string, ConfigFileSnapshot>()
 
@@ -157,19 +175,29 @@ function boundSessions(sid: string): void {
     sessionTurns.delete(oldest)
     sessionBehaviors.delete(oldest)
     previewedTurns.delete(oldest)
+    manualPreviewSessions.delete(oldest)
+    manualPrompts.delete(oldest)
   }
 }
 
-function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGate: QualityGate; unsupportedModel: "skip"|"generic" } {
+function cfg(ctx: RuntimeContext): OptimizerSettings {
   const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
   const paths = [join(homedir(), ".config", "prompt-optimizer", "config.json"), join(ctx.cwd, ".prompt-optimizer.json")]
   const { data, invalid: invalidConfig } = readConfig(paths, configCache)
   return {
+    invalid: invalidConfig,
     behavior: invalidConfig ? "off" : sessionBehaviors.get(sid) ?? (["auto", "preview", "off"].includes(String(data.behavior)) ? data.behavior as Behavior : "auto"),
     scope: ["first", "all"].includes(String(data.scope)) ? data.scope as Scope : "all",
     qualityGate: normalizeQualityGate(data.qualityGate) ?? "adaptive",
     unsupportedModel: data.unsupportedModel === "generic" ? "generic" : "skip",
   }
+}
+
+function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | undefined {
+  if (settings.invalid) return
+  const hint = hintFor(ctx.model)
+  if (!hint && settings.unsupportedModel === "skip") return
+  return `${BASE_GATE}\n${gateInstructions(settings.qualityGate)}\n${hint ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}`
 }
 
   pi.on("session_start", async (_event: unknown, ctx:RuntimeContext) => {
@@ -182,6 +210,8 @@ function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGa
     sessionBehaviors.delete(sid)
     sessionTurns.delete(sid)
     previewedTurns.delete(sid)
+    manualPreviewSessions.delete(sid)
+    manualPrompts.delete(sid)
   })
 
   pi.registerTool({
@@ -195,7 +225,7 @@ function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGa
       const turn = sessionTurns.get(sid) ?? 0
       const hint = hintFor(ctx.model)
       const eligible = turn > 0 && settings.behavior === "preview"
-        && (settings.scope !== "first" || turn === 1)
+        && (settings.scope !== "first" || turn === 1 || manualPreviewSessions.has(sid))
       if (!eligible || (!hint && settings.unsupportedModel === 'skip')) {
         return { content:[{type:'text',text:'PREVIEW_REJECTED: this turn is not eligible for Prompt Optimizer PREVIEW.'}], details:{approved:false} }
       }
@@ -228,19 +258,33 @@ function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGa
     }
     ctx.ui.notify("Usage: /prompt-optimizer auto|preview|off|status", "warning")
   } })
-  pi.on("before_agent_start", async (event: { systemPrompt: string }, ctx:RuntimeContext) => {
+  pi.on("before_agent_start", async (event, ctx: RuntimeContext) => {
     const settings = cfg(ctx)
     const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
     boundSessions(sid)
     const userTurn = (sessionTurns.get(sid) ?? 0) + 1
     sessionTurns.set(sid, userTurn)
     previewedTurns.delete(sid)
-    if (settings.behavior === 'off') return
-    if (settings.scope === 'first' && userTurn > 1) return
-    const hint = hintFor(ctx.model)
-    if (!hint && settings.unsupportedModel === 'skip') return
-    const gate = gateInstructions(settings.qualityGate)
-    const mode = settings.behavior === 'preview' ? PREVIEW : AUTO
-    return { systemPrompt: `${event.systemPrompt}\n\n${BASE_GATE}\n${gate}\n${hint ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}\n${mode}` }
+    manualPreviewSessions.delete(sid)
+    const manual = manualPrompts.delete(sid)
+    if (!manual && (settings.behavior === "off" || (settings.scope === "first" && userTurn > 1))) return
+    const shaping = guidance(ctx, settings)
+    if (!shaping) return
+    const mode = settings.behavior === "preview" ? PREVIEW : AUTO
+    if (manual && settings.behavior === "preview") manualPreviewSessions.add(sid)
+    const instructions = `${shaping}\n${mode}`
+    return { systemPrompt: Array.isArray(event.systemPrompt)
+      ? [...event.systemPrompt, instructions]
+      : `${event.systemPrompt}\n\n${instructions}` }
   })
+
+  return {
+    manualGuidance: (ctx: RuntimeContext) => guidance(ctx, cfg(ctx)),
+    markManualPrompt: (ctx: RuntimeContext) => {
+      const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
+      boundSessions(sid)
+      manualPrompts.add(sid)
+    },
+    cancelManualPrompt: (ctx: RuntimeContext) => manualPrompts.delete(String(ctx.sessionManager?.getSessionId?.() ?? "__default__")),
+  }
 }

@@ -583,3 +583,22 @@ test("explicit PASS preserves precise requests and minimally shapes incomplete p
   assert.match(explanation.parts[0].text, /Gate: PASS/)
   assert.doesNotMatch(explanation.parts[0].text, /request is already precise/)
 })
+
+test("OpenCode pinned PASS keeps preview approval for a precise request", async t => {
+  const root = mkdtempSync(join(tmpdir(), "upo-pass-preview-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.mock.method(require("node:os"), "homedir", () => root)
+  const hooks = await plugin.server({ directory: root }, { ...settings, behavior: "preview", qualityGate: "pass" })
+  const sessionID = "pinned-pass-preview"
+  await hooks["chat.message"]({ sessionID, messageID: "m1" }, {
+    parts: [{ type: "text", text: "Run tests/auth.test.ts and report the failing assertion; do not change production code." }],
+  })
+  const output = { system: ["Existing host policy"] }
+  await hooks["experimental.chat.system.transform"]({ sessionID, model: { providerID: "openai", id: "gpt-6-astra" } }, output)
+
+  assert.equal(output.system[0], "Existing host policy")
+  const guidance = output.system.slice(1).join("\n")
+  assert.match(guidance, /Selected quality gate: PASS/)
+  assert.match(guidance, /Do not call mutation-capable tools before approval/)
+  assert.doesNotMatch(guidance, /Objective:|Task guidance:|Validation:|Lifecycle:/)
+})
