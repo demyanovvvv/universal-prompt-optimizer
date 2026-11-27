@@ -152,7 +152,7 @@ function openScope(api: any, target: Target): void {
 function openGate(api: any, target: Target): void {
   api.ui.dialog.replace(() => <api.ui.DialogSelect title="Quality gate" options={[
     { title: "Adaptive", value: "adaptive", description: "Choose PASS, LIGHT or FULL from task complexity." },
-    { title: "Pass", value: "pass", description: "Use the legacy always-normalize path." },
+    { title: "Pass", value: "pass", description: "Leave precise requests unchanged; minimally normalize incomplete requests." },
     { title: "Light", value: "light", description: "Use a concise normalization." },
     { title: "Full", value: "full", description: "Use the complete execution brief." },
   ]} onSelect={(option: any) => saveSetting(api, target, "qualityGate", option.value)} />)

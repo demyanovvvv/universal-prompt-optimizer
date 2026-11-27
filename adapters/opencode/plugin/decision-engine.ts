@@ -39,7 +39,7 @@ export function decide(input: DecisionInput, prompt = ""): OptimizationDecision 
     profile: profile as Profile | "generic",
     profileConfidence: profile === "generic" ? "low" : "high",
     gate,
-    reason: gate === "pass" ? "request is already precise" : `${gate} quality gate selected for this task`,
+    reason: gate === "pass" && qualityGate === "adaptive" ? "request is already precise" : `${gate} quality gate selected for this task`,
     warning: profile === "generic" ? "model identity is not in the registry; using neutral guidance" : undefined,
   }
 }

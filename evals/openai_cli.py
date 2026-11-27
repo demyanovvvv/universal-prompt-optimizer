@@ -26,10 +26,10 @@ from typing import Any
 
 try:
     from evals.http_provider import openai_compatible_provider
-    from evals.shaping import ShapingError, shape_system_prompt
+    from evals.shaping import ShapingError, compare_quality_gates, shape_system_prompt
 except ModuleNotFoundError:  # supports direct execution by subprocess adapters
     from http_provider import openai_compatible_provider
-    from shaping import ShapingError, shape_system_prompt
+    from shaping import ShapingError, compare_quality_gates, shape_system_prompt
 
 
 DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions"
@@ -195,17 +195,32 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Shape and send an approved OpenAI-compatible provider call"
     )
-    parser.add_argument(
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument(
         "--prepare-only",
         action="store_true",
         help="print the shaped request without requiring credentials or calling the endpoint",
     )
-    parser.add_argument(
+    actions.add_argument(
         "--self-check",
         action="store_true",
         help="verify offline production shaping for OFF, AUTO, and PREVIEW",
     )
+    actions.add_argument(
+        "--compare-quality-gates",
+        metavar="MODEL",
+        help="compare production PASS/FULL system-prompt sizes without a provider call",
+    )
     args = parser.parse_args()
+
+    if args.compare_quality_gates is not None:
+        try:
+            result = compare_quality_gates(args.compare_quality_gates)
+        except (OSError, ValueError, ShapingError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
 
     if args.self_check:
         try:

@@ -562,12 +562,24 @@ test("OpenCode injects lean LIGHT guidance without session diagnostics", async (
   assert.ok(output.system[0].length < 1800)
 })
 
-test("explicit pass setting retains always-normalize behavior", async () => {
-  const hooks = await plugin.server({ directory: process.cwd() }, { ...settings, qualityGate: "pass" })
-  const output = { system: [] as string[] }
-  await hooks["chat.message"]({ sessionID: "legacy-pass", messageID: "m1" }, { parts: [{ type: "text", text: "Rename foo to bar." }] })
-  await hooks["experimental.chat.system.transform"]({ sessionID: "legacy-pass", model: { providerID: "openai", id: "gpt-6-astra" } }, output)
-  assert.equal(output.system.length, 1)
-  assert.match(output.system[0], /Quality gate is disabled/)
-  assert.match(output.system[0], /Selected quality gate: PASS/)
+test("explicit PASS preserves precise requests and minimally shapes incomplete prompts", async () => {
+  const preciseHooks = await plugin.server({ directory: process.cwd() }, { ...settings, qualityGate: "pass" })
+  const precise = { system: [] as string[] }
+  await preciseHooks["chat.message"]({ sessionID: "fixed-pass-precise", messageID: "m1" }, { parts: [{ type: "text", text: "Run tests/auth.test.ts and report the failing assertion; do not change production code." }] })
+  await preciseHooks["experimental.chat.system.transform"]({ sessionID: "fixed-pass-precise", model: { providerID: "openai", id: "gpt-6-astra" } }, precise)
+  assert.equal(precise.system.length, 0)
+
+  const incompleteHooks = await plugin.server({ directory: process.cwd() }, { ...settings, qualityGate: "pass" })
+  const incomplete = { system: [] as string[] }
+  await incompleteHooks["chat.message"]({ sessionID: "fixed-pass-incomplete", messageID: "m1" }, { parts: [{ type: "text", text: "Fix the auth callback." }] })
+  await incompleteHooks["experimental.chat.system.transform"]({ sessionID: "fixed-pass-incomplete", model: { providerID: "openai", id: "gpt-6-astra" } }, incomplete)
+  assert.equal(incomplete.system.length, 1)
+  assert.match(incomplete.system[0], /Selected quality gate: PASS/)
+  assert.match(incomplete.system[0], /without new requirements or unnecessary structure/)
+  assert.doesNotMatch(incomplete.system[0], /GPT-6 Astra|Objective:|Validation:|Lifecycle:/)
+
+  const explanation = { parts: [] as { text: string }[] }
+  await incompleteHooks["command.execute.before"]({ command: "prompt-optimizer", arguments: "explain", sessionID: "fixed-pass-incomplete" }, explanation)
+  assert.match(explanation.parts[0].text, /Gate: PASS/)
+  assert.doesNotMatch(explanation.parts[0].text, /request is already precise/)
 })

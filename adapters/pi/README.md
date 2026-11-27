@@ -13,3 +13,5 @@ Pi has a native extension in `extensions/prompt-optimizer.ts`.
 - Session state is capped at 200 sessions and cleaned on the SDK's `session_shutdown` event.
 - No extra rewrite model call.
 - The entry delegates to `extensions/prompt-optimizer/runtime.ts`; session maps are factory-local so child factories cannot share overrides. First scope counts all agent-start turns, including OFF or unsupported-model turns.
+
+Quality gates shape prompts: PASS preserves a precise request unchanged and otherwise uses only lean model-appropriate normalization; LIGHT adds only a missing high-value element; FULL is reserved for genuinely complex work and includes only task-relevant context. Adaptive selects among them from the task. PREVIEW carries the selected gate but remains model-mediated, subject to host approvals.

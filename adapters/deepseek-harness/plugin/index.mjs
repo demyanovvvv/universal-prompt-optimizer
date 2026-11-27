@@ -49,18 +49,18 @@ const SHARED_INVARIANTS =
   + "Thinking, sampling, cache and tool history stay host-controlled.\n"
   + "User, host and repository instructions outrank this preflight."
 
-const MODE_AUTO = "Execution mode AUTO: apply only the selected quality gate below; silently shape the request and continue authorized work in this turn."
-const MODE_PREVIEW = "Execution mode PREVIEW: optimize for the gate below, then stop for approval before executing."
+const MODE_AUTO = "Execution mode AUTO: apply only the selected quality gate and continue authorized work in this turn."
+const MODE_PREVIEW = "Execution mode PREVIEW: prepare the exact prompt under the selected quality gate, then stop for approval before mutating or external work."
 const GATE_PASS =
-  "Quality gate PASS: normalize the request into the leanest model-appropriate execution brief without adding requirements or structure."
+  "Quality gate PASS (forced normalization): preserve a precise request unchanged; otherwise use the leanest model-appropriate normalization without new requirements or structure."
 const GATE_LIGHT =
-  "Quality gate LIGHT: add only a missing high-value scope boundary, hard constraint, done criterion, approval boundary or exact output shape."
-const GATE_FULL = "Quality gate FULL: build a concise execution brief from only the task-relevant context."
-const GATE_ADAPTIVE = "Quality gate ADAPTIVE: select PASS/LIGHT/FULL from the request before acting."
+  "Quality gate LIGHT: add only a missing high-value scope boundary, preserved behavior, hard constraint, observable done criterion, approval boundary or output shape."
+const FULL_DETAILS = "Build a concise task-relevant brief; include only useful objective, scope, constraints, approval, success, verification and output details. For code, use relevant repository state, affected interfaces, root-cause evidence and validation; for refactors/migrations, preserve contracts and address dependencies, compatibility, rollout and regression checks; for research, specify source quality, freshness and evidence. Do not fill template fields mechanically."
+const GATE_FULL = "Quality gate FULL only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration or consequential work. " + FULL_DETAILS
+const GATE_ADAPTIVE = "Quality gate ADAPTIVE: select before profile guidance. PASS when the request is already precise; preserve it unchanged without a duplicate brief or profile shaping. LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary or observable done criterion. FULL only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration or consequential work. If FULL is selected, add only task-relevant details that change execution."
 const GATE_AUTO_TAIL = "Then execute in this same turn."
 const PREVIEW_TEXT =
-  "Before any mutating or external action, form the exact optimized execution prompt for this request. "
-  + "Read-only context resolution may happen first; do not start mutation-capable work before approval. "
+  "Form the exact proposed prompt under the selected quality gate; if PASS leaves the request unchanged, show the original text. Read-only context resolution may happen first; do not start mutation-capable work before approval. "
   + "Present that exact prompt for explicit user confirmation, then stop and wait for the confirmation. "
   + "Treat an edited or customized prompt as the source of truth and execute that text. Never treat missing confirmation as approval."
 const GENERIC_FALLBACK =
@@ -270,8 +270,8 @@ function scopeLine(settings) {
   return `Scope: ${settings.scope}.`
 }
 
-// Shaping guidance and execution permission are separate facts: the gate never claims
-// the work may proceed, and PREVIEW never hides the selected gate level.
+// Shaping guidance and execution permission are separate facts: a gate never
+// grants authority, and PREVIEW never hides the selected quality gate.
 function modeLines(settings) {
   const gate = settings.qualityGate === "pass"
     ? GATE_PASS

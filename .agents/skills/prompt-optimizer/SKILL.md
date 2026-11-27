@@ -19,9 +19,17 @@ Apply, in order: system/safety requirements and host system/session instructions
 
 1. Resolve the behavior supplied by the harness: `AUTO` executes silently, `PREVIEW` requires approval, and `OFF` skips automatic preflight. Manual invocation still works when automatic behavior is off.
 2. Respect scope `all` or `first` as supplied by the harness.
-3. Resolve the model from the first reliable source: explicit override, resolved runtime ID, exact model named by the user, configured adapter profile, then neutral fallback if enabled. Never guess between materially different variants.
-4. Read only the matching profile below. For Claude, read `references/claude-family.md` only when its conditional guidance is relevant; other family profiles are likewise conditional. Runtime settings belong in the matching `harness-*.md` note and are not prompt text.
-5. Select `PASS`, `LIGHT`, or `FULL`. `qualityGate=pass` (or legacy `false`) forces the leanest model-appropriate normalization; `light` and `full` select those exact levels, and only `adaptive` (or legacy `true`) selects PASS/LIGHT/FULL from the request.
+3. Resolve the exact model from the first reliable source: explicit override, resolved runtime ID, exact model named by the user, configured adapter profile, then neutral fallback if enabled. Never guess between materially different variants.
+4. Select `PASS`, `LIGHT`, or `FULL` before loading task workflow guidance. `qualityGate=pass` (or legacy `false`) pins PASS: preserve a precise request unchanged; otherwise use only the leanest model-appropriate normalization. `light` and `full` pin those levels; only `adaptive` (or legacy `true`) selects a gate from the request.
+5. Read only the matching model profile when it can change execution without conflicting with the task. For Claude, read `references/claude-family.md` only when its conditional guidance is relevant; other family profiles are likewise conditional. Runtime settings belong in the matching `harness-*.md` note and are not prompt text.
+
+Adaptive selection:
+
+- `PASS`: when the request is already precise, keep the original user request unchanged. Do not rewrite or restate it as another brief, add task-specific fields, or load FULL workflow guidance merely to repeat it. Model-profile execution guidance remains separate and must not expand the task.
+- `LIGHT`: add only a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion.
+- `FULL`: reserve for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work. Read `references/workflow-full.md`; select only task-relevant fields and task-specific detail that changes execution.
+
+Never add a section merely because a template offers it.
 
 Profiles:
 
@@ -71,13 +79,9 @@ GPT-6.2 Astra and Sol use exact versioned IDs; never route them through GPT-6 al
 GPT-6.2 conditional recommendations live in `references/gpt-6.2-family.md`; load only when a relevant behavior needs tuning.
 Prefer official model-specific guidance over official family guidance, API/harness documentation, and explicitly marked heuristics, in that order.
 
-## Quality gate
+## Quality gate settings
 
-- `PASS`: use an already precise request unchanged. Do not load more workflow guidance or add optimizer context merely to restate it.
-- `LIGHT`: add only a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion.
-- `FULL`: use only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work. Read `references/workflow-full.md`.
-
-Never add a section merely because a template offers it.
+`PASS`, `LIGHT`, and `FULL` describe prompt shaping, not execution permission. A pinned `qualityGate=pass` still preserves an already precise request unchanged. `adaptive` selects PASS/LIGHT/FULL using the criteria above.
 
 ## Invariants
 

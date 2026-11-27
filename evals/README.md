@@ -162,7 +162,15 @@ echo '{"id":"one","model":"gpt-6-sol","request":"Keep this exact request","mode"
   | python -B evals/openai_cli.py --prepare-only
 # Verify OFF/AUTO/PREVIEW shaping and unchanged requests locally
 python -B evals/openai_cli.py --self-check
+# Measure injected OMP system-prompt size for pinned PASS and FULL
+python -B evals/openai_cli.py --compare-quality-gates gpt-6.2-sol
 ```
+
+The comparison uses a supported model ID and the same compiled OMP runtime in
+AUTO with each pinned gate. It reports character counts, UTF-8 byte counts,
+the FULL-minus-PASS delta in bytes, and hashes instead of system-prompt text.
+The OMP hook does not receive the user's request, so this comparison cannot
+measure prompt rewriting, answer quality, model tokens, or model latency.
 
 Offline shaping writes no host settings, makes no extra LLM request, and does not
 persist the fixture request. Each measured response trace records `request_shape`

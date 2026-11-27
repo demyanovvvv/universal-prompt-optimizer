@@ -22,6 +22,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = ("OFF", "AUTO", "PREVIEW")
+GATES = ("pass", "light", "full", "adaptive")
+VALID_GATES = frozenset(GATES)
 BRIDGE = Path(__file__).with_name("omp_shaping.mjs")
 DEFAULT_RUNTIME = (
     ROOT / ".tmp-tests/opencode/adapters/omp/extensions/prompt-optimizer/runtime.js"
@@ -69,6 +71,7 @@ def shape_system_prompt(
     runtime: Path | str | None = None,
     node: str | None = None,
     timeout: float = 60.0,
+    gate: str | None = None,
 ) -> dict[str, Any]:
     """Return the production-shaped system prompt for one mode and model.
 
@@ -83,17 +86,19 @@ def shape_system_prompt(
         raise ShapingError("base_system must be a string")
     if timeout <= 0:
         raise ShapingError("timeout must be positive")
+    if gate is not None and (not isinstance(gate, str) or gate not in VALID_GATES):
+        raise ShapingError(f"gate must be one of {GATES}")
 
     runtime_path = resolve_runtime(runtime)
     node_path = resolve_node(node)
-    payload = json.dumps(
-        {"mode": mode, "model": model, "baseSystem": base_system},
-        ensure_ascii=False,
-    ).encode("utf-8")
+    payload = {"mode": mode, "model": model, "baseSystem": base_system}
+    if gate is not None:
+        payload["gate"] = gate
+    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     try:
         completed = subprocess.run(
             [node_path, str(BRIDGE), "--runtime", str(runtime_path)],
-            input=payload,
+            input=encoded,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
@@ -123,4 +128,50 @@ def shape_system_prompt(
         "systemPrompt": value["systemPrompt"],
         "applied": value["applied"],
         "runtimeSha256": hashlib.sha256(runtime_path.read_bytes()).hexdigest(),
+    }
+
+
+def compare_quality_gates(
+    model: str,
+    *,
+    base_system: str = "",
+    runtime: Path | str | None = None,
+    node: str | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Compare offline production shaping overhead for selected pinned gates.
+
+    This measures deterministic system-prompt size only. It makes no provider
+    call and cannot establish answer quality, latency, or task success.
+    """
+    reports: dict[str, dict[str, Any]] = {}
+    base_size = len(base_system.encode("utf-8")) if isinstance(base_system, str) else 0
+    for gate in ("pass", "full"):
+        shaped = shape_system_prompt(
+            "AUTO",
+            model,
+            base_system=base_system,
+            runtime=runtime,
+            node=node,
+            timeout=timeout,
+            gate=gate,
+        )
+        if not shaped["applied"]:
+            raise ShapingError(f"OMP did not apply {gate.upper()} guidance for model {model!r}")
+        text = shaped["systemPrompt"]
+        encoded = text.encode("utf-8")
+        reports[gate] = {
+            "systemPromptChars": len(text),
+            "systemPromptBytes": len(encoded),
+            "optimizerAddedChars": len(text) - len(base_system),
+            "optimizerAddedBytes": len(encoded) - base_size,
+            "systemPromptSha256": hashlib.sha256(encoded).hexdigest(),
+            "runtimeSha256": shaped["runtimeSha256"],
+        }
+    return {
+        "model": model,
+        "gates": reports,
+        "fullMinusPassBytes": reports["full"]["systemPromptBytes"] - reports["pass"]["systemPromptBytes"],
+        "providerCalls": 0,
+        "semanticQualityEvaluated": False,
     }

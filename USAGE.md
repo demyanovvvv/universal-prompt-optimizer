@@ -107,12 +107,12 @@ Other hosts expose different command/skill entry points: follow the matching
 
 **Quality gate controls shaping:**
 
-- **Adaptive:** select PASS, LIGHT, or FULL according to the task.
-- **Pass:** use the leanest model-appropriate normalization.
+- **Adaptive:** select PASS, LIGHT, or FULL according to task need. PASS leaves a precise request unchanged; LIGHT adds only a missing high-value element; FULL is reserved for genuinely complex work and includes only task-relevant detail.
+- **Pass:** leave a precise request unchanged; otherwise use only the leanest model-appropriate normalization.
 - **Light:** add only a missing high-value field or boundary.
-- **Full:** build a concise task-relevant execution brief.
+- **Full:** build a concise task-relevant execution brief only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential tasks.
 
-Use Adaptive by default. FULL does not override user constraints or host approval.
+The gate controls shaping, not execution permission. FULL does not override user constraints or host approval.
 `scope=all` applies to eligible user turns; `scope=first` limits automatic preflight
 to the first eligible turn where the adapter can track it.
 

@@ -191,3 +191,16 @@ test("Pi routes each supported generation to its own profile hint without cross-
     assert.equal(output, undefined, provider)
   }
 })
+test("Pi adaptive gate explains when to preserve, lightly shape, and use FULL", async () => {
+  const hook = piHook()
+  const output = await hook({ systemPrompt: "original" }, {
+    cwd: process.cwd(),
+    model: { provider: "proxy", id: "gpt-6-sol" },
+    sessionManager: { getSessionId: () => "gate-contract" },
+  })
+  assert.ok(output)
+  assert.match(output.systemPrompt, /PASS when the request is already precise; keep it unchanged/)
+  assert.match(output.systemPrompt, /LIGHT only for a missing high-value scope boundary/)
+  assert.match(output.systemPrompt, /FULL only for genuinely complex/)
+  assert.match(output.systemPrompt, /If FULL is selected, use only task-relevant context and details that change execution/)
+})

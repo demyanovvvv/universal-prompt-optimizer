@@ -29,6 +29,9 @@ Off:
 Legacy `mode: first|all|off` remains accepted. PREVIEW instructs the active model to use OpenCode's `question` tool with `Выполнить` first/default; if the tool is unavailable it falls back to textual confirmation. No extra optimizer LLM call is made. In OpenCode v1 this remains advisory: the plugin API has no cancellable `tool.execute.before` result or host-level mutation barrier, so a model that ignores the preview instruction cannot be blocked by this adapter alone.
 
 `qualityGate` accepts `adaptive`, `pass`, `light`, `full`, and legacy booleans.
+In AUTO, pinned `pass` adds no guidance when the request is recognized as
+precise; otherwise it adds only minimal normalization guidance.
+
 The server stores only bounded, process-local session state and aggregate counters;
 entries expire after 30 days and the map is capped at 200 sessions. Prompt text is
 hashed for duplicate protection and is not persisted as metrics. A plugin reload or

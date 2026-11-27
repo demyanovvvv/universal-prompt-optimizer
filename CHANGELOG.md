@@ -1,6 +1,7 @@
 # Changelog
 
-## 5.19 — 2026-11-20
+## Unreleased
+- Unified PASS/LIGHT/FULL guidance across the canonical skill and native Pi, OMP, Gemini CLI, and DeepSeek Harness paths; precise requests remain unchanged under PASS.
 - Added the Gemini 4 Neon profile alongside Hydrogen, Carbon, and Argon, with exact routing and model-specific guidance kept separate from host/API controls.
 - Refreshed English and Russian product descriptions, installation guidance, model counts, compatibility notes, and release metadata.
 - Synchronized package, skill, adapter, runtime, and documentation version markers at v5.19.0.
@@ -9,6 +10,7 @@
 - OpenCode rereads session settings each turn, normalizes legacy boolean quality gates, and reserves `/prompt-optimizer` for server commands. `/po` opens settings and `/po-status` reports local configuration.
 - Pi and OMP cache validated configuration snapshots by file metadata, avoiding repeated JSON parsing while detecting edits and atomic replacements on subsequent turns.
 - Real-provider evaluation uses production OMP shaping. Unapproved PREVIEW runs fail without provider calls; matrix comparisons require a fixture digest and explicitly report missing price data. Failed runs retain diagnostic artifacts.
+- OpenCode pinned PASS leaves recognized precise requests unchanged and adds only minimal guidance otherwise. Added an offline OMP PASS/FULL system-prompt size comparison that does not call a provider.
 
 ## 5.18 — 2026-11-20
 - Refreshed the shared Gemini 4 prompting recommendations without importing Gemini 3.8 Flash's quality gate.

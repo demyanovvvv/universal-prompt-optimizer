@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Offline production-shaping bridge for the real provider evaluation.
 //
-// Reads {"mode": "OFF|AUTO|PREVIEW", "model": "...", "baseSystem": "..."} on
-// stdin and writes {"systemPrompt": "...", "applied": true|false} on stdout.
+// Reads mode, model, baseSystem, and an optional gate from a JSON object on stdin;
+// writes {"systemPrompt": "...", "applied": true|false} on stdout.
 //
 // The compiled OMP runtime is driven with a mock host context: a fresh
 // temporary HOME and cwd (so no user or project configuration can change the
@@ -13,12 +13,13 @@
 // The runtime path is supplied explicitly by evals/shaping.py so the same
 // compiled artifact that OMP ships is used rather than a Python reimplementation.
 
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
 const MODES = new Set(["OFF", "AUTO", "PREVIEW"])
+const GATES = new Set(["pass", "light", "full", "adaptive"])
 
 function parseArguments(argv) {
   let runtimePath
@@ -49,9 +50,10 @@ function validateInput(value) {
   if (typeof value.model !== "string" || !value.model.trim()) {
     throw new Error("model must be a non-empty string")
   }
+  if (value.gate !== undefined && !GATES.has(value.gate)) throw new Error("gate must be pass, light, full, or adaptive")
   const baseSystem = value.baseSystem ?? ""
   if (typeof baseSystem !== "string") throw new Error("baseSystem must be a string")
-  return { mode: value.mode, model: value.model, baseSystem }
+  return { mode: value.mode, model: value.model, baseSystem, gate: value.gate }
 }
 
 async function shape(runtimePath, input) {
@@ -60,6 +62,11 @@ async function shape(runtimePath, input) {
   process.env.HOME = workdir
   process.env.USERPROFILE = workdir
   try {
+    if (input.gate) {
+      writeFileSync(join(workdir, ".prompt-optimizer.json"), JSON.stringify({
+        qualityGate: input.gate,
+      }))
+    }
     const runtime = await import(pathToFileURL(runtimePath).href)
     const register =
       runtime.registerOptimizer ??

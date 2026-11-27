@@ -15,7 +15,7 @@ from evals.openai_cli import (
     prepare_chat_request,
     run_self_check,
 )
-from evals.shaping import ShapingError, default_runtime_path, shape_system_prompt
+from evals.shaping import ShapingError, compare_quality_gates, default_runtime_path, shape_system_prompt
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
@@ -31,7 +31,12 @@ exports.registerOptimizer = function registerOptimizer(pi) {
   });
   pi.on("before_agent_start", async event => {
     if (behavior === "off") return;
-    return { systemPrompt: `${event.systemPrompt}\\n\\nSTUB_GUIDANCE_${behavior.toUpperCase()}` };
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const configPath = path.join(process.env.HOME, ".prompt-optimizer.json");
+    const gate = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, "utf8")).qualityGate : undefined;
+    const suffix = gate === "full" ? "_FULL_WITH_TASK_DETAILS" : gate === "pass" ? "_PASS" : "";
+    return { systemPrompt: `${event.systemPrompt}\\n\\nSTUB_GUIDANCE_${behavior.toUpperCase()}${suffix}` };
   });
 };
 """
@@ -116,6 +121,23 @@ class ShapingBridgeTests(unittest.TestCase):
         self.assertFalse(off["applied"])
         self.assertEqual(len(auto["runtimeSha256"]), 64)
 
+    def test_gate_comparison_reports_shaping_overhead_without_provider_calls(self):
+        with TemporaryDirectory() as raw:
+            runtime = _write_stub(Path(raw))
+            result = compare_quality_gates(
+                "gpt-6-sol",
+                base_system="Политика хоста",
+                runtime=str(runtime),
+            )
+
+        expected_pass = len("\n\nSTUB_GUIDANCE_AUTO_PASS".encode("utf-8"))
+        expected_full = len("\n\nSTUB_GUIDANCE_AUTO_FULL_WITH_TASK_DETAILS".encode("utf-8"))
+        self.assertEqual(result["gates"]["pass"]["optimizerAddedBytes"], expected_pass)
+        self.assertEqual(result["gates"]["full"]["optimizerAddedBytes"], expected_full)
+        self.assertEqual(result["fullMinusPassBytes"], expected_full - expected_pass)
+        self.assertEqual(result["providerCalls"], 0)
+        self.assertFalse(result["semanticQualityEvaluated"])
+
     def test_prepare_only_writes_shaped_request_without_credentials(self):
         with TemporaryDirectory() as raw:
             runtime = _write_stub(Path(raw))
@@ -189,6 +211,10 @@ class CompiledOmpShapingTests(unittest.TestCase):
         self.assertTrue(preview["applied"])
         self.assertIn("PREVIEW MODE", preview["systemPrompt"])
         self.assertNotEqual(auto["systemPrompt"], preview["systemPrompt"])
+
+    def test_gate_comparison_does_not_measure_an_unsupported_model(self):
+        with self.assertRaisesRegex(ShapingError, "did not apply PASS guidance"):
+            compare_quality_gates("unknown-eval-model")
 
     def test_self_check_passes_with_production_runtime(self):
         result = run_self_check()

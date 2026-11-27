@@ -23,9 +23,15 @@ type Behavior = "auto" | "preview" | "off"
 type Scope = "first" | "all"
 type QualityGate = "pass" | "light" | "full" | "adaptive"
 const BASE_COMMON = `Preserve intent, exact literals, hard constraints, project rules, required verification and approval boundaries; do not invent requirements. Keep prompts as lean as the task/model permits. Native Reasoning First: no hidden-CoT requests or generic 'think step by step'. User instructions override this preflight.`
-const BASE_GATE = `Prompt Optimizer v5.19: use PASS/LIGHT/FULL quality gating. ${BASE_COMMON}`
-const BASE_ALWAYS = `Prompt Optimizer v5.19: quality gate is disabled; normalize every in-scope prompt into the leanest model-appropriate execution brief. ${BASE_COMMON}`
-const PREVIEW = `PREVIEW MODE: before mutating/external work, form the exact optimized execution prompt and call prompt_optimizer_preview exactly once for this user-turn. Read-only context resolution may happen first. After tool approval, execute the returned approved/edited prompt; do not preview again in the same user-turn.`
+const BASE_GATE = `Prompt Optimizer v5.19: apply the selected PASS/LIGHT/FULL gate. ${BASE_COMMON}`
+const FULL_ELIGIBILITY = `genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work.`
+const FULL_DETAILS = `Build a concise brief from task-relevant context; include only useful objective, scope, constraints, approval, success, verification, and output details. For coding, use relevant repository state, affected interfaces, root-cause evidence, and validation. For refactors/migrations, preserve contracts and address dependencies, compatibility, rollout, and regression checks. For research, specify source quality, freshness, and evidence. Do not fill template fields mechanically.`
+const ADAPTIVE_GATE = `Adaptive quality gate: select before profile guidance. PASS when the request is already precise; keep it unchanged without a duplicate brief or profile shaping. LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. FULL only for ${FULL_ELIGIBILITY} If FULL is selected, use only task-relevant context and details that change execution.`
+const LIGHT_GATE = `Selected quality gate: LIGHT. Add only a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion.`
+const FULL_GATE = `Selected quality gate: FULL. Use a full brief only for ${FULL_ELIGIBILITY} ${FULL_DETAILS}`
+const PASS_GATE = `Selected quality gate: PASS. Keep a precise request unchanged; otherwise use only the leanest model-appropriate normalization without new requirements or unnecessary structure.`
+const PREVIEW = `PREVIEW MODE: form the exact prompt under the selected quality gate and call prompt_optimizer_preview exactly once for this user-turn before mutating/external work. Read-only context resolution may happen first. If PASS leaves the request unchanged, show the original text. After explicit approval, execute the approved or edited prompt; do not preview again this turn.`
+const AUTO = `AUTO MODE: apply the selected quality gate, then execute authorized work in this turn.`
 
 const GLM_53_HINT = "GLM-5.3 or GLM-5.3-Flash: outcome/context/hard constraints/acceptance/autonomous end-to-end; avoid microstep scaffolding."
 const hints: Record<Profile, string> = {
@@ -74,22 +80,12 @@ function normalizeQualityGate(value: unknown): QualityGate | undefined {
   return undefined
 }
 
-function gateInstructions(gate: QualityGate): { base: string; mode: string } {
-  if (gate === "pass") return {
-    base: BASE_ALWAYS,
-    mode: "AUTO MODE: normalize every in-scope prompt and execute immediately.",
-  }
-  if (gate === "light") return {
-    base: BASE_GATE,
-    mode: "Selected quality gate: LIGHT. Add only a missing high-value boundary, constraint, done criterion, approval boundary, or output shape, then execute immediately.",
-  }
-  if (gate === "full") return {
-    base: BASE_GATE,
-    mode: "Selected quality gate: FULL. Build a concise execution brief from only task-relevant context before executing immediately.",
-  }
-  return {
-    base: BASE_GATE,
-    mode: "AUTO MODE: silently optimize only when the quality gate says it helps and execute immediately.",
+function gateInstructions(gate: QualityGate): string {
+  switch (gate) {
+    case "pass": return PASS_GATE
+    case "light": return LIGHT_GATE
+    case "full": return FULL_GATE
+    case "adaptive": return ADAPTIVE_GATE
   }
 }
 
@@ -240,12 +236,11 @@ function cfg(ctx: RuntimeContext): { behavior: Behavior; scope: Scope; qualityGa
     sessionTurns.set(sid, userTurn)
     previewedTurns.delete(sid)
     if (settings.behavior === 'off') return
-    const hint = hintFor(ctx.model)
-     if (!hint && settings.unsupportedModel === 'skip') return
     if (settings.scope === 'first' && userTurn > 1) return
-     const gate = gateInstructions(settings.qualityGate)
-     const base = gate.base
-     const mode = settings.behavior === 'preview' ? PREVIEW : gate.mode
-    return { systemPrompt: `${event.systemPrompt}\n\n${base}\n${hint ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}\n${mode}` }
+    const hint = hintFor(ctx.model)
+    if (!hint && settings.unsupportedModel === 'skip') return
+    const gate = gateInstructions(settings.qualityGate)
+    const mode = settings.behavior === 'preview' ? PREVIEW : AUTO
+    return { systemPrompt: `${event.systemPrompt}\n\n${BASE_GATE}\n${gate}\n${hint ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}\n${mode}` }
   })
 }

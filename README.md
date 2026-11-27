@@ -151,15 +151,16 @@ Shared config (project):
 
 Shared `.prompt-optimizer.json` and OpenCode config preserve the selected
 `qualityGate=adaptive|pass|light|full`. Legacy boolean `true` remains accepted
-as adaptive and `false` as force-normalize (`pass`). Instruction adapters read
-current project settings before global settings, with installer defaults as
-fallback. Gemini automatic preflight requires a per-turn hook eligibility signal.
-Global Gemini hooks execute the home-installed script independently of project cwd.
+as adaptive and `false` as PASS. Instruction adapters read current project
+settings before global settings, with installer defaults as fallback. Gemini
+automatic preflight requires a per-turn hook eligibility signal. Global Gemini
+hooks execute the home-installed script independently of project cwd.
 
 For OpenCode, `adaptive` selects PASS for precise prompts, LIGHT for incomplete
 or planning/research work, and FULL for complex, security-sensitive, migration,
-or consequential work. `pass` is the legacy always-normalize mode; `light` and
-`full` select those exact gate levels.
+or consequential work. Pinned `pass` leaves precise prompts unchanged and uses
+only minimal normalization for incomplete requests; `light` and `full` select
+those exact gate levels.
 
 ### OpenCode TUI controls
 
@@ -334,7 +335,7 @@ The console wizard exposes all current installer settings:
 3. **Automatic/native integration** — ON or OFF (skills/commands only).
 4. **Behavior** — AUTO / PREVIEW / OFF.
 5. **Prompt scope** — every user turn / first user turn only.
-6. **Quality gate** — Adaptive (`PASS → LIGHT → FULL`), Pass (always normalize), Light, or Full.
+6. **Quality gate** — Adaptive (`PASS → LIGHT → FULL`), Pass (preserve precise requests; minimal normalization otherwise), Light, or Full.
 7. **Unknown model** — SKIP model-specific adaptation / use GENERIC neutral profile.
 8. **Backups** — ON / OFF.
 9. **Dry-run** — write normally / show changes without writing.

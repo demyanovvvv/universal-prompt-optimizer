@@ -737,6 +737,25 @@ Do not edit persistent configuration and do not reveal hidden reasoning.
             self.assertIn('No exact installed model profile', context)
             self.assertNotIn('Muse Wonder', context)
 
+    def test_gemini_hook_uses_the_shared_quality_gate_contract(self):
+        import subprocess
+        import sys
+        import os
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            env = dict(os.environ, HOME=str(root), USERPROFILE=str(root), GEMINI_MODEL='gpt-6-sol')
+            run = subprocess.run(
+                [sys.executable, '-B', str(ROOT / 'adapters/gemini-cli/hooks/prompt-preflight.py')],
+                input=json.dumps({'cwd': str(root), 'hook_event_name': 'BeforeAgent'}),
+                text=True, capture_output=True, env=env, check=True,
+            )
+            context = json.loads(run.stdout)['hookSpecificOutput']['additionalContext']
+            self.assertIn('PASS when the request is already precise', context)
+            self.assertIn('LIGHT only for a missing high-value scope boundary', context)
+            self.assertIn('FULL only for genuinely complex', context)
+            self.assertIn('If FULL is selected, add only task-relevant details that change execution', context)
+
+
     def test_gemini_routes_every_canonical_alias(self):
         import ast
         source = ROOT / 'adapters/gemini-cli/hooks/prompt-preflight.py'

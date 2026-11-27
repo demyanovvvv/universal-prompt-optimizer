@@ -320,13 +320,18 @@ common = (
 )
 quality_gate = cfg.get("qualityGate", "adaptive")
 if quality_gate == "pass":
-    base = "Prompt Optimizer v5.19. Quality gate is disabled: normalize every in-scope request into the leanest model-appropriate execution brief before acting. " + common
+    gate_instruction = "Quality gate PASS (forced normalization): preserve a precise request unchanged; otherwise use the leanest model-appropriate normalization without new requirements or structure. "
 elif quality_gate == "light":
-    base = "Prompt Optimizer v5.19. Selected quality gate: LIGHT. Add only a missing high-value boundary, constraint, done criterion, approval boundary, or output shape before acting. " + common
+    gate_instruction = "Selected quality gate: LIGHT. Add only a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. "
 elif quality_gate == "full":
-    base = "Prompt Optimizer v5.19. Selected quality gate: FULL. Build a concise execution brief from only task-relevant context before acting. " + common
+    gate_instruction = ("Selected quality gate: FULL only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work. "
+                        "Build a concise task-relevant brief; include only useful objective, scope, constraints, approval, success, verification, and output details. For code, use relevant repository state, affected interfaces, root-cause evidence, and validation; for refactors/migrations, preserve contracts and address dependencies, compatibility, rollout, and regression checks; for research, specify source quality, freshness, and evidence. Do not fill template fields mechanically. ")
 else:
-    base = "Prompt Optimizer v5.19. Apply PASS/LIGHT/FULL quality gating before acting. " + common
+    gate_instruction = ("Adaptive quality gate: select before profile guidance. PASS when the request is already precise; preserve it unchanged without a duplicate brief or profile shaping. "
+                       "LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. "
+                       "FULL only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work. "
+                       "If FULL is selected, add only task-relevant details that change execution. ")
+base = "Prompt Optimizer v5.19. " + common + gate_instruction
 
 # Prefer the exact model observed by BeforeModel in this session. Before the first
 # model call, use only explicit configuration visible to the hook. Never assume a
@@ -349,7 +354,7 @@ if not first_scope_active(inp, cwd, cfg):
 
 if profile == "gemini-3.8-flash":
     base += (
-        "Resolved model profile: Gemini 3.8 Flash. Prefer concise direct instructions and aggressively PASS/LIGHT. "
+        "Resolved model profile: Gemini 3.8 Flash. Prefer concise direct instructions; under adaptive, favor PASS or LIGHT when sufficient. "
         "For long context put source data first and the specific task at the end; avoid verbose legacy prompt frameworks. "
     )
 elif profile in {"gemini-4-argon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"}:
@@ -388,12 +393,10 @@ if cfg.get("behavior") == "preview":
     )
 else:
     if quality_gate == "pass":
-        base += "AUTO MODE: normalize every in-scope prompt and execute in the same turn. "
-    elif quality_gate == "light":
-        base += "AUTO MODE: apply the selected LIGHT gate and execute in the same turn. "
-    elif quality_gate == "full":
-        base += "AUTO MODE: apply the selected FULL gate and execute in the same turn. "
+        base += "AUTO MODE: apply only the forced lean normalization and execute in the same turn. "
+    elif quality_gate in {"light", "full"}:
+        base += f"AUTO MODE: apply the selected {quality_gate.upper()} gate and execute in the same turn. "
     else:
-        base += "AUTO MODE: silently optimize only when useful and execute in the same turn. "
+        base += "AUTO MODE: apply the selected adaptive gate and execute in the same turn. "
 
 print(json.dumps({"suppressOutput": True, "hookSpecificOutput": {"additionalContext": base}}))

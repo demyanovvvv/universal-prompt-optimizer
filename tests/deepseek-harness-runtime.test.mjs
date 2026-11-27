@@ -174,9 +174,15 @@ test('Harness applies explicit quality gates and accepts legacy boolean values',
     h.setConfig({ qualityGate: gate })
     assert.match(h.text(), expected, String(gate))
   }
+  h.setConfig({ qualityGate: 'adaptive' })
+  assert.match(h.text(), /PASS when the request is already precise/)
+  assert.match(h.text(), /preserve it unchanged without a duplicate brief/)
+  assert.match(h.text(), /LIGHT only for a missing high-value scope boundary/)
+  assert.match(h.text(), /FULL only for genuinely complex/)
+  assert.match(h.text(), /If FULL is selected, add only task-relevant details that change execution/)
 })
 
-test('Harness PREVIEW retains every selected gate without granting automatic execution', async t => {
+test('Harness PREVIEW retains each gate contract without granting automatic execution', async t => {
   const h = await harness(t)
   for (const [gate, token] of [['light', 'LIGHT'], ['full', 'FULL'], ['pass', 'PASS'], ['adaptive', 'ADAPTIVE'], [true, 'ADAPTIVE'], [false, 'PASS']]) {
     h.setConfig({ behavior: 'preview', qualityGate: gate })
@@ -186,6 +192,9 @@ test('Harness PREVIEW retains every selected gate without granting automatic exe
     assert.doesNotMatch(text, /Then execute in this same turn/)
     assert.match(text, /stop and wait for the confirmation/)
   }
+  h.setConfig({ behavior: 'preview', qualityGate: 'adaptive' })
+  assert.match(h.text(), /PASS when the request is already precise/)
+  assert.match(h.text(), /if PASS leaves the request unchanged, show the original text/)
 })
 
 test('Harness fails closed when active directory or first-turn state cannot be read', async t => {

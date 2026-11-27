@@ -69,7 +69,7 @@ test("OMP refreshes cached config after atomic replacement and still fails close
   const configPath = join(h.root, ".prompt-optimizer.json")
   const initial = await h.start()
   assert.ok(initial)
-  assert.match(initial.systemPrompt, /normalize every in-scope prompt/)
+  assert.match(initial.systemPrompt, /Selected quality gate: PASS/)
 
   const replacementPath = join(h.root, "replacement.json")
   writeFileSync(replacementPath, JSON.stringify({ qualityGate: "full" }))
@@ -141,6 +141,38 @@ test("OMP injects canonical guidance for exact model IDs and aliases", async t =
     assert.ok(result.systemPrompt.includes(`${label}:`), `${id} must inject ${label} guidance`)
     assert.match(result.systemPrompt, /Preserve intent, exact literals, hard constraints/)
   }
+})
+test("OMP adaptive and pinned gates preserve the canonical PASS/LIGHT/FULL contract", async t => {
+  const h = harness(t)
+  const adaptive = await h.start()
+  assert.ok(adaptive)
+  assert.match(adaptive.systemPrompt, /PASS when the request is already precise; keep it unchanged/)
+  assert.match(adaptive.systemPrompt, /LIGHT only for a missing high-value scope boundary/)
+  assert.match(adaptive.systemPrompt, /FULL only for genuinely complex/)
+  assert.match(adaptive.systemPrompt, /If FULL is selected, use only task-relevant context and details that change execution/)
+
+  writeFileSync(join(h.root, ".prompt-optimizer.json"), JSON.stringify({ qualityGate: "pass" }))
+  const pinnedPass = await h.start()
+  assert.ok(pinnedPass)
+  assert.match(pinnedPass.systemPrompt, /Selected quality gate: PASS\. Keep a precise request unchanged/)
+
+  writeFileSync(join(h.root, ".prompt-optimizer.json"), JSON.stringify({ qualityGate: "full" }))
+  const full = await h.start()
+  assert.ok(full)
+  assert.match(full.systemPrompt, /Selected quality gate: FULL/)
+  assert.match(full.systemPrompt, /For coding, use relevant repository state, affected interfaces, root-cause evidence, and validation/)
+  assert.match(full.systemPrompt, /Do not fill template fields mechanically/)
+})
+
+test("OMP PREVIEW retains its quality gate and keeps precise PASS requests unchanged", async t => {
+  const h = harness(t, { behavior: "preview", qualityGate: "adaptive" })
+  const output = await h.start()
+  assert.ok(output)
+  assert.match(output.systemPrompt, /PASS when the request is already precise/)
+  assert.match(output.systemPrompt, /keep it unchanged/)
+  assert.match(output.systemPrompt, /PREVIEW MODE/)
+  assert.match(output.systemPrompt, /If PASS leaves the request unchanged, show the original text/)
+  assert.doesNotMatch(output.systemPrompt, /AUTO MODE/)
 })
 
 test("OMP model aliases inject exactly their canonical profile guidance", async t => {

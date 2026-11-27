@@ -7,7 +7,6 @@ export { analyzePrompt } from "./prompt-analysis"
 
 export const BASE_COMMON = `Preserve the user's intent, language, exact literals, hard constraints, requested output, project rules, required verification and approval boundaries. Do not invent requirements. Resolve shorthand from relevant conversation/repository context without copying irrelevant history. State instructions once and keep the final execution brief as short as the task/model permits. For implementation, do authorized in-scope local work and proportionate non-destructive validation; confirm destructive, irreversible, external, costly, credential/security-sensitive or materially scope-expanding actions unless already authorized. Native Reasoning First: never request hidden chain-of-thought or inject generic 'think step by step/think harder/show reasoning' scaffolding. User instructions outrank this preflight.`
 export const BASE_GATE = `Prompt Optimizer v5.19 preflight. Apply a positive-value quality gate before acting: PASS if the user's request is already precise; LIGHT if only scope/constraint/done criteria need normalization; FULL only for genuinely complex/ambiguous work. ${BASE_COMMON}`
-export const BASE_ALWAYS = `Prompt Optimizer v5.19 preflight. Quality gate is disabled: normalize every in-scope user request into the leanest model-appropriate execution brief before acting, without adding requirements or unnecessary structure. ${BASE_COMMON}`
 export const PREVIEW = `PREVIEW MODE. Before any mutating or external action, build the exact optimized execution prompt for this user-turn. Read-only inspection is allowed only when necessary to resolve references. Do not call mutation-capable tools before approval. If the OpenCode question tool is available and this user-turn does not already contain an approved Prompt preview, call it exactly once with header "Prompt preview". Put the exact optimized prompt in the question text. Put option "Выполнить" first/default and option "Изменить" second; custom input is allowed. If approved, execute the previewed brief without asking again. If the user edits/customizes it, treat the edited version as source of truth. If the question tool is unavailable, print the optimized prompt and stop for explicit confirmation. Never pretend approval occurred.`
 
 export const PROFILE_HINTS: Record<Profile, string> = {
@@ -78,12 +77,16 @@ export type PromptPlan = PromptPlanInput & {
 export function buildPromptPlan(input: PromptPlanInput): PromptPlan {
   const analysis = analyzePrompt(input.prompt)
   analysis.primaryTask = input.taskType
-  if (input.behavior === "off" || (input.behavior === "auto" && input.gate === "pass" && input.qualityGate === "adaptive")) return { ...input, analysis, sections: [] }
+  const precisePass = input.gate === "pass" && analysis.missingSignals.length === 0
+  if (input.behavior === "off" || (input.behavior === "auto" && input.gate === "pass" && (input.qualityGate === "adaptive" || precisePass))) return { ...input, analysis, sections: [] }
   const sections: Array<{ id: string; text: string }> = []
-  const gateMode = input.qualityGate === "pass"
-    ? `Quality gate is disabled: normalize every in-scope request into the leanest model-appropriate execution brief. Selected quality gate: ${input.gate.toUpperCase()}.`
-    : `Prompt Optimizer preflight. Selected quality gate: ${input.gate.toUpperCase()}.`
   const preservation = "Preserve the user's intent, language, exact literals, explicit constraints, requested output, and authorized scope. Do not invent requirements or request hidden reasoning instructions."
+  if (input.qualityGate === "pass" && input.gate === "pass") {
+    sections.push({ id: "preservation", text: `Selected quality gate: PASS. Preserve an already precise request unchanged; otherwise use only the leanest model-appropriate normalization without new requirements or unnecessary structure. ${preservation}` })
+    if (input.behavior === "preview") sections.push({ id: "execution-mode", text: PREVIEW })
+    return { ...input, analysis, sections }
+  }
+  const gateMode = `Prompt Optimizer preflight. Selected quality gate: ${input.gate.toUpperCase()}.`
   sections.push({ id: "preservation", text: `${gateMode} ${preservation}` })
   if (input.behavior === "preview") sections.push({ id: "execution-mode", text: PREVIEW })
   sections.push({ id: "objective", text: "Objective: fulfill the user's requested outcome as stated. The original user message remains authoritative; preserve its exact literals, scope, constraints, and requested deliverable." })
