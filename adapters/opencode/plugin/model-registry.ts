@@ -3,8 +3,10 @@ export type Profile =
   | "astra"
   | "sol"
   | "gpt-6.1-sol"
+  | "gpt-6.1-terra"
   | "gpt-6.2-astra"
   | "gpt-6.2-sol"
+  | "gpt-6-cyber"
   | "terra"
   | "luna"
   | "gpt-5.6-sol"
@@ -36,14 +38,17 @@ export type Profile =
   | "gemini-4-carbon"
   | "gemini-4-neon"
   | "gemini-3.8-flash"
+  | "gemini-3.5-flash-lite"
   | "grok-4.6"
 
 export const PROFILE_IDS = [
   "astra",
   "sol",
   "gpt-6.1-sol",
+  "gpt-6.1-terra",
   "gpt-6.2-astra",
   "gpt-6.2-sol",
+  "gpt-6-cyber",
   "terra",
   "luna",
   "gpt-5.6-sol",
@@ -75,6 +80,7 @@ export const PROFILE_IDS = [
   "gemini-4-carbon",
   "gemini-4-neon",
   "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
   "grok-4.6",
 ] as const satisfies readonly Profile[]
 
@@ -84,8 +90,10 @@ export const EXACT_MODEL_ALIASES: Record<string, Profile> = {
   "gpt-6-sol": "sol",
   "sol": "sol",
   "gpt-6.1-sol": "gpt-6.1-sol",
+  "gpt-6.1-terra": "gpt-6.1-terra",
   "gpt-6.2-astra": "gpt-6.2-astra",
   "gpt-6.2-sol": "gpt-6.2-sol",
+  "gpt-6-cyber": "gpt-6-cyber",
   "gpt-5.6-terra": "terra",
   "terra": "terra",
   "gpt-6-luna": "luna",
@@ -142,5 +150,6 @@ export const EXACT_MODEL_ALIASES: Record<string, Profile> = {
   "gemini-4-carbon": "gemini-4-carbon",
   "gemini-4-neon": "gemini-4-neon",
   "gemini-3.8-flash": "gemini-3.8-flash",
+  "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
   "grok-4.6": "grok-4.6",
 }

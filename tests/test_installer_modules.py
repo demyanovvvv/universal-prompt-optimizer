@@ -771,14 +771,14 @@ Do not edit persistent configuration and do not reveal hidden reasoning.
         # registry and hook that drift together cannot hide a dropped model.
         resolved = {namespace['exact_profile_for'](alias) for profile in registry['profiles'] for alias in profile['aliases']}
         self.assertLessEqual({
-            'astra', 'sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'terra', 'luna', 'gpt-5.6-sol', 'gpt-5.6-luna',
+            'astra', 'sol', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-cyber', 'terra', 'luna', 'gpt-5.6-sol', 'gpt-5.6-luna',
             'glm-5.2', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx',
             'deepseek-v4.1-flash', 'deepseek-v4-flash', 'deepseek-v4-pro',
             'claude-fable-5.2', 'claude-fable-5.1', 'claude-fable-5',
             'claude-opus-5.5', 'claude-opus-5', 'claude-opus-4.8', 'claude-sonnet-5', 'claude-sonnet-5.5',
             'kimi-k3', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'muse-spark-1.3', 'muse-wonder',
             'hy4-preview', 'qwen3.8-max',
-            'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-3.8-flash', 'grok-4.6',
+            'gemini-3.5-flash-lite', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-3.8-flash', 'grok-4.6',
         }, resolved)
 
     def test_gemini_supported_profiles_render_without_false_fallback(self):
@@ -788,7 +788,7 @@ Do not edit persistent configuration and do not reveal hidden reasoning.
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             (root / '.prompt-optimizer.json').write_text('{"unsupportedModel":"skip"}', encoding='utf-8')
-            for model in ('gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-terra', 'glm-5.3', 'kimi-k3', 'gemini-4-argon', 'gemini-4-neon'):
+            for model in ('gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-cyber', 'gpt-6-astra', 'gpt-6-luna', 'gpt-5.6-terra', 'glm-5.3', 'kimi-k3', 'gemini-3.5-flash-lite', 'gemini-4-argon', 'gemini-4-neon'):
                 env = dict(os.environ, GEMINI_MODEL=model)
                 run = subprocess.run([sys.executable, '-B', str(ROOT / 'adapters/gemini-cli/hooks/prompt-preflight.py')], input=json.dumps({'cwd': str(root), 'hook_event_name': 'BeforeAgent'}), text=True, capture_output=True, env=env, check=True)
                 context = json.loads(run.stdout)['hookSpecificOutput']['additionalContext']

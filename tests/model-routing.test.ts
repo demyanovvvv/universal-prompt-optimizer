@@ -29,6 +29,8 @@ const routes = [
   ["gpt-6.2-astra", "gpt-6.2-astra", "GPT-6.2 Astra"],
   ["gpt-6.2-sol", "gpt-6.2-sol", "GPT-6.2 Sol"],
   ["gpt-6.1-sol", "gpt-6.1-sol", "GPT-6.1 Sol"],
+  ["gpt-6.1-terra", "gpt-6.1-terra", "GPT-6.1 Terra"],
+  ["gpt-6-cyber", "gpt-6-cyber", "GPT-6 Cyber"],
   ["deepseek-v4.1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
   ["deepseek-v4-1-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
   ["deepseek-flash", "deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
@@ -63,6 +65,7 @@ const routes = [
   ["kimi-k3", "kimi-k3", "Kimi K3"],
   ["muse-spark-1.3", "muse-spark-1.3", "Muse Spark 1.3"],
   ["google/gemini-3.8-flash", "gemini-3.8-flash", "Gemini 3.8 Flash"],
+  ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"],
   ["grok-4.6", "grok-4.6", "Grok 4.6"],
 ] as const
 
@@ -74,6 +77,7 @@ const unsupported = [
   "claude-opus-5.50", "claude-opus-5-50", "claude-opus-5-2026", "claude-opus-5.5-extra",
   "claude-sonnet-5.50", "claude-sonnet-5-50", "claude-sonnet-5.5-extra", "gpt-6.1-sol-extra", "gpt-6.1-sol-2026",
   "gpt-6.2-astra-extra", "gpt-6.2-astra-2026", "gpt-6.2-sol-extra", "gpt-6.2-sol-2026",
+  "gpt-6.1-terra-extra", "gpt-6.1-terra-2026", "gpt-6-cyber-extra", "gpt-6-cyber-2026",
   "deepseek-v4", "deepseek-v4.1", "deepseek-v4.10-flash", "deepseek-v4-flash-extra",
   "deepseek-v4.1-flash-1018", "deepseek-v4.1-flash-10170", "deepseek-v4.1-flashi", "deepseek-flashx",
   "claude-fable", "claude-fable-5.2-extra", "claude-fable-5.20", "claude-fable-5.1-extra", "claude-fable-5x",
@@ -83,6 +87,7 @@ const unsupported = [
   "glm-5.3-flashx-legal", "glm-5.3-flashx-legals", "glm-50-flashx", "muse-wonder-1.0.1", "muse-wonders-1.0",
   "muse", "muse-spark", "muse-wonder-1.1", "muse-wonder-extra", "muse-wonder-full", "muse-wonderful", "muse-wonders",
   "deepseek-v4.1-flash-1017-extra", "gemini-4-argon-1017",
+  "gemini-3.5-flash-lite-extra", "gemini-3.5-flash-lite-2026",
 ]
 
 test("OpenCode routes every supported generation to its own profile and injects only that profile's hint", async () => {

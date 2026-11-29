@@ -195,8 +195,10 @@ def exact_profile_for(model: str | None) -> str | None:
         "gpt-6-sol": "sol",
         "sol": "sol",
         "gpt-6.1-sol": "gpt-6.1-sol",
+        "gpt-6.1-terra": "gpt-6.1-terra",
         "gpt-6.2-astra": "gpt-6.2-astra",
         "gpt-6.2-sol": "gpt-6.2-sol",
+        "gpt-6-cyber": "gpt-6-cyber",
         "gpt-5.6-terra": "terra",
         "terra": "terra",
         "gpt-6-luna": "luna",
@@ -253,6 +255,7 @@ def exact_profile_for(model: str | None) -> str | None:
         "gemini-4-carbon": "gemini-4-carbon",
         "gemini-4-neon": "gemini-4-neon",
         "gemini-3.8-flash": "gemini-3.8-flash",
+        "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
         "grok-4.6": "grok-4.6"
     }
     if leaf in profiles:

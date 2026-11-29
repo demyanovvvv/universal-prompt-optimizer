@@ -1,6 +1,6 @@
 # Source provenance — Universal Prompt Optimizer v5.19
 
-Checked: **2026-11-18** for GPT-6.2 Astra and Sol. Earlier dated checks below cover the models listed there. Sources were inspected without model calls; recommendations are not a measured quality or performance claim.
+Checked: **2026-11-29** for GPT-6.1 Terra, GPT-6 Cyber, and Gemini 3.5 Flash-Lite; **2026-11-18** for GPT-6.2 Astra and Sol. Earlier dated checks below cover the other models listed there. Sources were inspected without model calls; recommendations are not a measured quality or performance claim.
 
 Rule precedence inside profiles:
 
@@ -32,6 +32,8 @@ The registry supports provider-qualified model leaves and documented spelling al
 - GPT-6.2 Responses API migration: https://developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra#migration-quickstart
 - GPT-6.2 prompt caching: https://developers.openai.com/api/docs/guides/prompt-caching#how-prefix-matching-works
 - GPT-6 family model/prompt guidance: https://developers.openai.com/api/docs/guides/latest-model
+- GPT-6.1 Terra model: https://developers.openai.com/api/docs/models/gpt-6.1-terra
+- GPT-6 Cyber model and Daybreak access guidance: https://developers.openai.com/api/docs/models/gpt-6-cyber
 - GPT-6.1 Sol model: https://developers.openai.com/api/docs/models/gpt-6.1-sol
 - GPT-6 prompting best practices: https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices
 - GPT-6 Astra skills, repository instructions, decision boundaries, and persistence: https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra
@@ -112,6 +114,7 @@ The registry supports provider-qualified model leaves and documented spelling al
 - Argon developer guide: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon
 - Gemini 4 family overview: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4
 - Shared prompting practices: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies
+- Gemini 3.5 Flash-Lite: https://aistudio.google.com/docs/models/gemini-3.5-flash-lite
 - Gemini 3 prompt guidance: https://ai.google.dev/gemini-api/docs/generate-content/gemini-3
 - Gemini 3.8 Flash: https://ai.google.dev/gemini-api/docs/latest-model
 

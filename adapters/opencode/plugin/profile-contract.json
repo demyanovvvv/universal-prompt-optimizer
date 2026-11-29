@@ -22,6 +22,12 @@
       ]
     },
     {
+      "id": "gpt-6.1-terra",
+      "aliases": [
+        "gpt-6.1-terra"
+      ]
+    },
+    {
       "id": "gpt-6.2-astra",
       "aliases": [
         "gpt-6.2-astra"
@@ -31,6 +37,12 @@
       "id": "gpt-6.2-sol",
       "aliases": [
         "gpt-6.2-sol"
+      ]
+    },
+    {
+      "id": "gpt-6-cyber",
+      "aliases": [
+        "gpt-6-cyber"
       ]
     },
     {
@@ -242,6 +254,12 @@
       "id": "gemini-3.8-flash",
       "aliases": [
         "gemini-3.8-flash"
+      ]
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "aliases": [
+        "gemini-3.5-flash-lite"
       ]
     },
     {

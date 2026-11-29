@@ -2,6 +2,7 @@
 
 ## Unreleased
 - OMP exposes native `/prompt` and `/prompt-only` commands. `/prompt` uses the normal execution turn and PREVIEW policy; `/prompt-only` returns a side-turn rewrite from the active model without forcing a tool-free transport.
+- Added exact GPT-6.1 Terra, access-controlled GPT-6 Cyber, and Gemini 3.5 Flash-Lite profiles with synchronized routing across all adapters.
 - Unified PASS/LIGHT/FULL guidance across the canonical skill and native Pi, OMP, Gemini CLI, and DeepSeek Harness paths; precise requests remain unchanged under PASS.
 - Added the Gemini 4 Neon profile alongside Hydrogen, Carbon, and Argon, with exact routing and model-specific guidance kept separate from host/API controls.
 - Refreshed English and Russian product descriptions, installation guidance, model counts, compatibility notes, and release metadata.

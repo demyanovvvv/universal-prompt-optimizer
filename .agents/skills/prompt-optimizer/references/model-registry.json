@@ -1,7 +1,7 @@
 {
   "version": "5.19",
   "schemaVersion": 1,
-  "checked": "2026-11-20",
+  "checked": "2026-11-29",
   "profiles": [
     {
       "id": "astra",
@@ -30,6 +30,14 @@
       "provenance": "official-model+official-family"
     },
     {
+      "id": "gpt-6.1-terra",
+      "aliases": [
+        "gpt-6.1-terra"
+      ],
+      "file": "gpt-6.1-terra.md",
+      "provenance": "official-model+official-family"
+    },
+    {
       "id": "gpt-6.2-astra",
       "aliases": [
         "gpt-6.2-astra"
@@ -44,6 +52,14 @@
       ],
       "file": "gpt-6.2-sol.md",
       "provenance": "official-model+official-family-prompt-guide"
+    },
+    {
+      "id": "gpt-6-cyber",
+      "aliases": [
+        "gpt-6-cyber"
+      ],
+      "file": "gpt-6-cyber.md",
+      "provenance": "official-model+official-security-guidance"
     },
     {
       "id": "terra",
@@ -316,6 +332,14 @@
         "gemini-3.8-flash"
       ],
       "file": "gemini-3.8-flash.md",
+      "provenance": "official-model"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "aliases": [
+        "gemini-3.5-flash-lite"
+      ],
+      "file": "gemini-3.5-flash-lite.md",
       "provenance": "official-model"
     },
     {

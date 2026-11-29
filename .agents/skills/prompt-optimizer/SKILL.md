@@ -38,6 +38,8 @@ Profiles:
 - GPT-6.2 Astra -> `references/gpt-6.2-astra.md`
 - GPT-6.2 Sol -> `references/gpt-6.2-sol.md`
 - GPT-6.1 Sol -> `references/gpt-6.1-sol.md`
+- GPT-6.1 Terra -> `references/gpt-6.1-terra.md`
+- GPT-6 Cyber -> `references/gpt-6-cyber.md`
 - GPT-6 Luna / `luna` -> `references/gpt-6-luna.md`
 - GPT-5.6 Terra / `terra` -> `references/gpt-5.6-terra.md`
 - GPT-5.6 Sol / `gpt-5.6-sol` / `gpt-5.6` -> `references/gpt-5.6-sol.md`
@@ -69,6 +71,7 @@ Profiles:
 - Gemini 4 Neon / `gemini-4-neon` -> `references/gemini-4-neon.md`
 - Gemini 4 Argon / `gemini-4-argon` -> `references/gemini-4-argon.md`
 - Gemini 3.8 Flash -> `references/gemini-3.8-flash.md`
+- Gemini 3.5 Flash-Lite -> `references/gemini-3.5-flash-lite.md`
 - Grok 4.6 -> `references/grok-4.6.md`
 
 - Unknown -> `references/generic-agent.md` only when neutral fallback is enabled.
