@@ -86,8 +86,8 @@ test('Bundle package exposes localized display metadata and its manifest icon', 
   const h = await harness(t, {}, { bundle: true })
   const manifest = { root: h.installRoot, manifestPath: join(packageRoot, 'adapters/deepseek-harness/plugin/package.json') }
   for (const [language, title, description] of [
-    ['en', 'Prompt Optimizer', 'Model-aware prompt optimization for coding agents'],
-    ['ru', 'Оптимизатор промптов', 'Адаптирует запросы coding-агентов к точной модели']
+    ['en', 'Prompt Optimizer', 'Local, model-aware prompt shaping for coding agents'],
+    ['ru', 'Оптимизатор промптов', 'Локальная адаптация запросов coding-агентов по точной модели'],
   ]) {
     const meta = bundleMeta(manifest, language)
     assert.equal(meta.title, title)

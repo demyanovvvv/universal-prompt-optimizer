@@ -1,13 +1,13 @@
 ---
 name: prompt-optimizer
-description: Adapt a user task to the active model only when useful. Use for automatic preflight, prompt preview, prompt-only output, or an explicit model override.
+description: Adapt a user's task to the active model only when useful, preserving intent, constraints, approval boundaries and required checks. Use for automatic preflight, prompt preview, prompt-only output, or an explicit model override.
 compatibility: Agent Skills compatible coding agents; native routing in OpenCode/Pi and rules or hook adapters elsewhere.
 metadata:
   author: developer-guidance-based
-  version: "5.19"
+  version: "5.20"
 ---
 
-# Universal Prompt Optimizer v5.19
+# Universal Prompt Optimizer v5.20
 
 Preserve the user's task while applying only model guidance that materially improves execution. A short, clear request should stay short.
 

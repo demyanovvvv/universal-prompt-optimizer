@@ -1,12 +1,16 @@
 # Changelog
 
 ## Unreleased
+
+## 5.20 — 2026-11-29
+Release summary: v5.20 expands exact routing for recent GPT-6 and Gemini models, clarifies local-only prompt shaping and host approval boundaries, and refreshes installation and adapter documentation.
+
 - OMP exposes native `/prompt` and `/prompt-only` commands. `/prompt` uses the normal execution turn and PREVIEW policy; `/prompt-only` returns a side-turn rewrite from the active model without forcing a tool-free transport.
 - Added exact GPT-6.1 Terra, access-controlled GPT-6 Cyber, and Gemini 3.5 Flash-Lite profiles with synchronized routing across all adapters.
 - Unified PASS/LIGHT/FULL guidance across the canonical skill and native Pi, OMP, Gemini CLI, and DeepSeek Harness paths; precise requests remain unchanged under PASS.
 - Added the Gemini 4 Neon profile alongside Hydrogen, Carbon, and Argon, with exact routing and model-specific guidance kept separate from host/API controls.
 - Refreshed English and Russian product descriptions, installation guidance, model counts, compatibility notes, and release metadata.
-- Synchronized package, skill, adapter, runtime, and documentation version markers at v5.19.0.
+- Synchronized package, skill, adapter, runtime, and documentation version markers at v5.20.0.
 - OMP and Pi select prompt guidance by the canonical registry profile, so supported aliases and snapshot IDs receive the same model-specific shaping.
 - Installer removal now distinguishes recorded ownership from conservative legacy detection, repeated Gemini installs clean nested managed hooks, and rollback restores saved file modes.
 - OpenCode rereads session settings each turn, normalizes legacy boolean quality gates, and reserves `/prompt-optimizer` for server commands. `/po` opens settings and `/po-status` reports local configuration.

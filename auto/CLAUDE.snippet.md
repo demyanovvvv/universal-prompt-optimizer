@@ -1,5 +1,5 @@
 <!-- prompt-optimizer:auto:start -->
-## Prompt Optimizer v5.19
+## Prompt Optimizer v5.20
 Read current project `.prompt-optimizer.json`, otherwise global `~/.config/prompt-optimizer/config.json`, before automatic preflight; these settings override installer defaults. Invalid settings or OFF disable automatic preflight. Unknown models use neutral shaping only for `unsupportedModel=generic`; `skip` disables it. Respect scope first/all and qualityGate: `pass` pins lean normalization but preserves precise requests unchanged; `light` and `full` pin those gates; only `adaptive` selects PASS/LIGHT/FULL. Resolve the skill from the installed project or global skills tree.
 Use the canonical `.agents/skills/prompt-optimizer/SKILL.md` (or `.claude/skills/prompt-optimizer/SKILL.md`) as an adaptive preflight. Apply only the exact current model profile when the runtime exposes it; otherwise use the model-neutral structured fallback. PASS a clear request unchanged, use LIGHT only for a missing high-value element, and reserve FULL for genuinely complex work. Load the FULL or PREVIEW workflow only when selected. Preserve user/project requirements and keep runtime effort/thinking separate from prompt text. AUTO executes silently; OFF skips automatic preflight. User instructions override this block.
 <!-- prompt-optimizer:auto:end -->

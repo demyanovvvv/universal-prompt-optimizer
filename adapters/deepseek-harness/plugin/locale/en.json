@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimizer",
-    "description": "Model-aware prompt optimization for coding agents. Preserves intent, constraints, and approval boundaries without extra LLM calls."
+    "description": "Local, model-aware prompt shaping for coding agents. It selects concise guidance for the resolved model, preserves intent, constraints, required checks and approval boundaries, and makes no separate optimizer LLM call or hidden network request."
   }
 }

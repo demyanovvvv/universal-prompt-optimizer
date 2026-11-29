@@ -1,24 +1,25 @@
-# Universal Prompt Optimizer v5.19
+# Universal Prompt Optimizer v5.20
 
 **Language:** English · [Русский README](README.ru.md)
 
 **Quick links:** [Usage guide](USAGE.md) · [Installation](#installation) · [Commands](#universal-commands) · [OpenCode settings](#opencode-tui-controls) · [Compatibility](COMPATIBILITY.md) · [Configuration guide](DECISION-GUIDE.md) · [Changelog](CHANGELOG.md)
 
-Adaptive, model-aware prompt optimization for coding agents. Preserves user
-intent, constraints, and approval boundaries without extra LLM calls.
+Local, model-aware prompt shaping for coding agents. The active adapter selects
+concise guidance for the resolved model while preserving user intent, constraints,
+required checks, requested output, and approval boundaries.
 
-Write a natural request. The active agent applies only useful guidance for its
-resolved model and executes in the same model turn. Clear requests stay lean;
-complex tasks receive a concise, task-relevant execution brief.
+Write a natural request. Clear requests stay unchanged or lean; complex tasks
+receive only the task-relevant structure needed for reliable execution. The
+optimizer works in the active agent turn, without a separate optimizer LLM call.
 
-The goal is higher first-pass success, fewer scope errors and repair iterations,
-and lower total tokens per completed task. No separate optimizer LLM call is required.
+It is local by design: no hidden network calls, no telemetry, and no raw prompt
+persistence as metrics. Host permissions and user constraints remain authoritative.
 
 ## Core capabilities
 
 - **Adaptive preflight:** PASS keeps precise requests lean, LIGHT adds a missing
   boundary, and FULL builds a concise brief for complex tasks.
-- **Exact model routing:** 37 internal profiles cover supported OpenAI, Claude,
+- **Exact model routing:** 40 internal profiles cover supported OpenAI, Claude,
   DeepSeek, GLM, Gemini, and other models. Unknown or ambiguous IDs follow the
   configured `generic` or `skip` policy without guessing a model variant.
 - **AUTO / PREVIEW / OFF:** choose silent adaptation, review before execution,

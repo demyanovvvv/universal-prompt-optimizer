@@ -1,4 +1,4 @@
-# OpenCode adapter — v5.19
+# OpenCode adapter — v5.20
 
 Start with [Usage](../../USAGE.md) or [Руководство пользователя](../../USAGE.ru.md)
 for installation, first tasks, settings, updates, and troubleshooting.
