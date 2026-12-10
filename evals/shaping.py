@@ -3,7 +3,10 @@
 The real adapter must not send the same raw request in every mode. It therefore
 runs the compiled OMP runtime with a mock host context (no model call, no host
 settings writes) and applies the mode-specific system guidance that production
-would inject. The fixture request itself is passed through unchanged.
+would inject. The fixture request is carried verbatim into the hook's `prompt`
+event field, remains the user message, and is never persisted; the offline
+bridge also models `reason`, image presence, and the native system-section
+array, while the HTTP path keeps one string system message.
 
 Requires Node.js and the compiled runtime from ``tsconfig.test.json``
 (``.tmp-tests/opencode/adapters/omp/extensions/prompt-optimizer/runtime.js``).
@@ -17,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MODES = ("OFF", "AUTO", "PREVIEW")
 GATES = ("pass", "light", "full", "adaptive")
 VALID_GATES = frozenset(GATES)
+# Native OMP appends one system section per directive; the string host form and
+# the HTTP system message use the same separator between sections.
+SECTION_SEPARATOR = "\n\n"
+REASONS = ("prompt", "revive")
 BRIDGE = Path(__file__).with_name("omp_shaping.mjs")
 DEFAULT_RUNTIME = (
     ROOT / ".tmp-tests/opencode/adapters/omp/extensions/prompt-optimizer/runtime.js"
@@ -63,11 +71,20 @@ def resolve_node(node: str | None = None) -> str:
     return executable
 
 
+def serialize_system_sections(sections: Sequence[str]) -> str:
+    """Join native OMP system sections with the production separator."""
+    return SECTION_SEPARATOR.join(sections)
+
+
 def shape_system_prompt(
     mode: str,
     model: Any,
     *,
     base_system: str = "",
+    system_sections: Sequence[str] | None = None,
+    prompt: str = "",
+    reason: str = "prompt",
+    images: int = 0,
     runtime: Path | str | None = None,
     node: str | None = None,
     timeout: float = 60.0,
@@ -75,8 +92,12 @@ def shape_system_prompt(
 ) -> dict[str, Any]:
     """Return the production-shaped system prompt for one mode and model.
 
-    The result contains ``systemPrompt``, ``applied`` (whether the runtime
-    injected optimizer guidance), and ``runtimeSha256`` for report traceability.
+    The result contains the string system message used on the HTTP path
+    (``systemPrompt``), the native section list when the fixture supplied one
+    (``systemPromptSections``), the measured UTF-8 sizes against the same
+    baseline system prompt, and the bounded hook report proving which event
+    fields the runtime received. The fixture ``prompt`` is passed through
+    verbatim as the host event text; only its length and hash are reported.
     """
     if mode not in MODES:
         raise ShapingError("mode must be OFF, AUTO, or PREVIEW")
@@ -84,14 +105,41 @@ def shape_system_prompt(
         raise ShapingError("model must be a non-empty string")
     if not isinstance(base_system, str):
         raise ShapingError("base_system must be a string")
+    if system_sections is not None:
+        if base_system:
+            raise ShapingError("base_system and system_sections are mutually exclusive")
+        if isinstance(system_sections, (str, bytes)) or not isinstance(system_sections, Sequence):
+            raise ShapingError("system_sections must be a sequence of strings")
+    if not isinstance(prompt, str):
+        raise ShapingError("prompt must be a string")
+    if reason not in REASONS:
+        raise ShapingError("reason must be prompt or revive")
+    if not isinstance(images, int) or isinstance(images, bool) or images < 0:
+        raise ShapingError("images must be a non-negative integer")
     if timeout <= 0:
         raise ShapingError("timeout must be positive")
     if gate is not None and (not isinstance(gate, str) or gate not in VALID_GATES):
         raise ShapingError(f"gate must be one of {GATES}")
 
+    sections: list[str] | None = None
+    if system_sections is not None:
+        sections = list(system_sections)
+        if not all(isinstance(section, str) for section in sections):
+            raise ShapingError("system_sections must be a sequence of strings")
+
     runtime_path = resolve_runtime(runtime)
     node_path = resolve_node(node)
-    payload = {"mode": mode, "model": model, "baseSystem": base_system}
+    payload: dict[str, Any] = {
+        "mode": mode,
+        "model": model,
+        "prompt": prompt,
+        "reason": reason,
+        "images": images,
+    }
+    if sections is not None:
+        payload["systemSections"] = sections
+    else:
+        payload["baseSystem"] = base_system
     if gate is not None:
         payload["gate"] = gate
     encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -124,10 +172,69 @@ def shape_system_prompt(
         or not isinstance(value.get("applied"), bool)
     ):
         raise ShapingError("OMP shaping returned an invalid result")
+
+    prompt_encoded = prompt.encode("utf-8")
+    hook = _validated_hook(value.get("hook"), prompt_encoded, reason, images)
+    expected_mode = "sections" if sections is not None else "string"
+    if hook["systemMode"] != expected_mode:
+        raise ShapingError("OMP shaping reported an unexpected system prompt mode")
+
+    if sections is None:
+        if value.get("systemPromptSections") is not None:
+            raise ShapingError("OMP shaping returned unexpected system sections")
+        text = value["systemPrompt"]
+    else:
+        returned = value.get("systemPromptSections")
+        if not isinstance(returned, list) or not all(
+            isinstance(section, str) for section in returned
+        ):
+            raise ShapingError("OMP shaping returned invalid system sections")
+        text = serialize_system_sections(returned)
+        if value["systemPrompt"] != text:
+            raise ShapingError("OMP shaping returned an inconsistent system prompt")
+
+    baseline_text = (
+        serialize_system_sections(sections) if sections is not None else base_system
+    )
+    text_bytes = len(text.encode("utf-8"))
+    baseline_bytes = len(baseline_text.encode("utf-8"))
     return {
-        "systemPrompt": value["systemPrompt"],
+        "systemPrompt": text,
+        "systemPromptSections": value.get("systemPromptSections"),
         "applied": value["applied"],
         "runtimeSha256": hashlib.sha256(runtime_path.read_bytes()).hexdigest(),
+        "systemPromptBytes": text_bytes,
+        "baselineBytes": baseline_bytes,
+        "optimizerAddedChars": len(text) - len(baseline_text),
+        "optimizerAddedBytes": text_bytes - baseline_bytes,
+        "hook": hook,
+    }
+
+
+def _validated_hook(
+    hook: Any,
+    prompt_encoded: bytes,
+    reason: str,
+    images: int,
+) -> dict[str, Any]:
+    """Return the bounded hook report after checking the fixture event fields."""
+    if not isinstance(hook, dict):
+        raise ShapingError("OMP shaping returned no hook event report")
+    expected_prompt_sha256 = hashlib.sha256(prompt_encoded).hexdigest()
+    if hook.get("reason") != reason:
+        raise ShapingError("OMP shaping received an unexpected hook reason")
+    if hook.get("promptBytes") != len(prompt_encoded):
+        raise ShapingError("OMP shaping received altered hook prompt bytes")
+    if hook.get("promptSha256") != expected_prompt_sha256:
+        raise ShapingError("OMP shaping received an altered hook prompt")
+    if hook.get("imageCount") != images:
+        raise ShapingError("OMP shaping received an unexpected image count")
+    return {
+        "reason": hook["reason"],
+        "promptBytes": hook["promptBytes"],
+        "promptSha256": hook["promptSha256"],
+        "imageCount": hook["imageCount"],
+        "systemMode": hook["systemMode"],
     }
 
 
@@ -135,37 +242,51 @@ def compare_quality_gates(
     model: str,
     *,
     base_system: str = "",
+    system_sections: Sequence[str] | None = None,
     runtime: Path | str | None = None,
     node: str | None = None,
     timeout: float = 60.0,
 ) -> dict[str, Any]:
-    """Compare offline production shaping overhead for selected pinned gates.
+    """Compare offline production shaping overhead for OFF and pinned gates.
 
     This measures deterministic system-prompt size only. It makes no provider
-    call and cannot establish answer quality, latency, or task success.
+    call and cannot establish answer quality, latency, or task success. OFF
+    must add zero bytes; PASS, LIGHT, and FULL must be applied by the runtime.
     """
+    if not isinstance(model, str) or not model.strip():
+        raise ShapingError("model must be a non-empty string")
+    if not isinstance(base_system, str):
+        raise ShapingError("base_system must be a string")
+    if system_sections is not None and base_system:
+        raise ShapingError("base_system and system_sections are mutually exclusive")
+
     reports: dict[str, dict[str, Any]] = {}
-    base_size = len(base_system.encode("utf-8")) if isinstance(base_system, str) else 0
-    for gate in ("pass", "full"):
+    for gate in ("off", "pass", "light", "full"):
         shaped = shape_system_prompt(
-            "AUTO",
+            "OFF" if gate == "off" else "AUTO",
             model,
             base_system=base_system,
+            system_sections=system_sections,
             runtime=runtime,
             node=node,
             timeout=timeout,
-            gate=gate,
+            gate=None if gate == "off" else gate,
         )
-        if not shaped["applied"]:
+        if gate == "off":
+            if shaped["applied"] or shaped["optimizerAddedBytes"] != 0:
+                raise ShapingError(
+                    f"OMP OFF added {shaped['optimizerAddedBytes']} bytes for model {model!r}"
+                )
+        elif not shaped["applied"]:
             raise ShapingError(f"OMP did not apply {gate.upper()} guidance for model {model!r}")
         text = shaped["systemPrompt"]
-        encoded = text.encode("utf-8")
         reports[gate] = {
+            "applied": shaped["applied"],
             "systemPromptChars": len(text),
-            "systemPromptBytes": len(encoded),
-            "optimizerAddedChars": len(text) - len(base_system),
-            "optimizerAddedBytes": len(encoded) - base_size,
-            "systemPromptSha256": hashlib.sha256(encoded).hexdigest(),
+            "systemPromptBytes": shaped["systemPromptBytes"],
+            "optimizerAddedChars": shaped["optimizerAddedChars"],
+            "optimizerAddedBytes": shaped["optimizerAddedBytes"],
+            "systemPromptSha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "runtimeSha256": shaped["runtimeSha256"],
         }
     return {

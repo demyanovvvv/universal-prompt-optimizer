@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import test from "node:test"
 
-import { normalizeModelID, resolvePiProfile } from "../adapters/pi/extensions/model-registry"
+import { modelIDCandidates, normalizeModelID, resolvePiProfile, type Profile } from "../adapters/pi/extensions/model-registry"
 
 const registry = JSON.parse(readFileSync(resolve(process.cwd(), ".agents/skills/prompt-optimizer/references/model-registry.json"), "utf8")) as {
   profiles: { id: string; aliases: string[] }[]
@@ -41,6 +41,32 @@ test("Pi routing uses the exact shared aliases and supported latest suffix", () 
   assert.equal(resolvePiProfile("constructor"), undefined)
   assert.equal(resolvePiProfile("google/gemini-4-argon"), "gemini-4-argon")
   assert.equal(resolvePiProfile("gemini-4-argon-cyber-permissive"), undefined)
+})
+
+test("Pi candidate order keeps qualified exact, leaf exact, and exact -latest ahead of suffix fallback", () => {
+  const aliases = Object.fromEntries([
+    ["alpha/beta", "astra"],
+    ["beta", "sol"],
+    ["gamma-beta-latest", "luna"],
+    ["gamma-beta", "gpt-6.1-sol"],
+  ]) as Record<string, Profile>
+  const resolved = (model: string) => resolvePiProfile(model, aliases)
+
+  assert.equal(resolved("alpha/beta"), "astra")
+  assert.equal(resolved("vendor/alpha/beta"), "sol")
+  assert.equal(resolved("gamma-beta-latest"), "luna")
+  assert.equal(resolved("vendor/gamma-beta-latest"), "luna")
+  assert.equal(resolved("gamma-beta"), "gpt-6.1-sol")
+  assert.equal(resolved("  VENDOR/GAMMA_BETA_LATEST  "), "luna")
+
+  for (const model of [
+    "alpha/betal", "alpha/beta-extra", "gamma-beta-latest-extra", "gamma-beta-latest.1",
+    "gamma-beta-latest.", "gamma-beta-latestx", "vendor/gamma-beta-latest.", "gamma-beta-lates",
+  ]) assert.equal(resolved(model), undefined, model)
+
+  assert.deepEqual(modelIDCandidates(" Vendor/GLM_5.3_FLASH "), ["vendor/glm-5.3-flash", "glm-5.3-flash"])
+  assert.deepEqual(modelIDCandidates("vendor/GLM_5.3_FLASH-latest"), ["vendor/glm-5.3-flash-latest", "glm-5.3-flash-latest", "glm-5.3-flash"])
+  assert.equal(normalizeModelID(" Vendor/GLM_5.3_FLASH "), "glm-5.3-flash")
 })
 
 test("Pi rejects unknown suffixes, family-only and near-version ids for the new profiles", () => {

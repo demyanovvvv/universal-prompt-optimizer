@@ -5,8 +5,10 @@ import test from "node:test"
 import { runInNewContext } from "node:vm"
 import { ModuleKind, transpileModule } from "typescript"
 
-import plugin, { resolveModel } from "../adapters/opencode/plugin/index"
+import plugin, { resolveModel, resolveOverrideProfile, skipsUnsupportedModel } from "../adapters/opencode/plugin/index"
+import { decide } from "../adapters/opencode/plugin/decision-engine"
 import { PROFILE_HINTS } from "../adapters/opencode/plugin/prompt-builder"
+import type { Profile } from "../adapters/opencode/plugin/types"
 
 // [model id handed to the host, expected profile, expected injected label]
 const routes = [
@@ -117,6 +119,66 @@ test("OpenCode routes every supported generation to its own profile and injects 
     }
   }
   for (const model of unsupported) assert.equal(resolveModel("sol", model).profile, undefined, model)
+})
+
+test("OpenCode applies qualified exact, leaf exact, and exact -latest precedence before suffix fallback", () => {
+  const aliases = Object.fromEntries([
+    ["alpha/beta", "astra"],
+    ["beta", "sol"],
+    ["gamma-beta-latest", "luna"],
+    ["gamma-beta", "gpt-6.1-sol"],
+  ]) as Record<string, Profile>
+  const resolved = (model: string) => resolveModel("proxy", model, aliases)
+
+  const qualifiedExact = resolved("alpha/beta")
+  assert.equal(qualifiedExact.profile, "astra")
+  assert.equal(qualifiedExact.matchedAlias, "alpha/beta")
+  assert.equal(qualifiedExact.source, "exact-id")
+  assert.equal(resolved("vendor/alpha/beta").profile, "sol")
+
+  assert.equal(resolved("gamma-beta-latest").profile, "luna")
+  assert.equal(resolved("vendor/gamma-beta-latest").matchedAlias, "gamma-beta-latest")
+  assert.equal(resolved("gamma-beta").profile, "gpt-6.1-sol")
+  assert.equal(resolved("  VENDOR/GAMMA_BETA_LATEST  ").profile, "luna")
+
+  for (const model of [
+    "alpha/betal", "alpha/beta-extra", "gamma-beta-latest-extra", "gamma-beta-latest.1",
+    "gamma-beta-latest.", "gamma-beta-latestx", "vendor/gamma-beta-latest.", "gamma-beta-lates",
+  ]) assert.equal(resolved(model).profile, undefined, model)
+})
+
+test("explicit neutral profile override bypasses unsupported-model SKIP", () => {
+  const skipSettings = { behavior: "auto", scope: "all", qualityGate: "full", unsupportedModel: "skip" } as const
+  assert.equal(resolveOverrideProfile({ profile: "generic" }), "generic")
+  assert.equal(resolveOverrideProfile({ profile: "sol" }), "sol")
+  assert.equal(resolveOverrideProfile({ profile: "auto" }), undefined)
+  assert.equal(resolveOverrideProfile({}), undefined)
+  assert.equal(skipsUnsupportedModel(undefined, undefined, skipSettings), true)
+  assert.equal(skipsUnsupportedModel(undefined, "generic", skipSettings), false)
+  assert.equal(skipsUnsupportedModel("sol", undefined, skipSettings), false)
+
+  const decision = decide({
+    settings: skipSettings,
+    scopeEligible: true,
+    model: { providerID: "future", modelID: "future-model" },
+    profile: undefined,
+    sessionOverride: { profile: "generic" },
+  }, "Fix the auth callback.")
+  assert.equal(decision.action, "apply")
+  assert.equal(decision.profile, "generic")
+  assert.equal(decision.profileConfidence, "low")
+})
+
+test("OpenCode preserves every registry alias and its provider-qualified/-latest spelling", () => {
+  const registry = JSON.parse(readFileSync(resolve(process.cwd(), ".agents/skills/prompt-optimizer/references/model-registry.json"), "utf8")) as {
+    profiles: { id: string; aliases: string[] }[]
+  }
+  for (const profile of registry.profiles) {
+    for (const alias of profile.aliases) {
+      assert.equal(resolveModel("proxy", alias).profile, profile.id, alias)
+      assert.equal(resolveModel("proxy", `vendor/${alias.toUpperCase().replace(/-/g, "_")}-latest`).profile, profile.id, alias)
+    }
+  }
 })
 
 test("OpenCode keeps less specific profiles when a family-specific sibling exists", () => {

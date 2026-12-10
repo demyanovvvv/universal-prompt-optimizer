@@ -12,7 +12,7 @@ import { hasInvalidManagedFields, qualityGateFromEnvironment, resolveSettings } 
 import { PREVIEW, PROFILE_HINTS, analyzePrompt, buildPromptPlan, renderPromptPlan } from "../adapters/opencode/plugin/prompt-builder"
 import type { Settings } from "../adapters/opencode/plugin/types"
 import { clearSessionSettings, configPathForTarget, loadManagedConfig, loadSessionSettings, updateManagedConfig } from "../adapters/opencode/plugin/tui-config"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -160,6 +160,37 @@ test("invalid plugin options fail closed rather than silently enabling defaults"
   const resolved = resolveSettings(process.cwd(), { behavior: "invalid" }, {})
   assert.equal(resolved.invalidConfig, true)
   assert.equal(resolved.behavior, "off")
+})
+
+test("OpenCode rereads replaced configuration and fails closed on invalid files", t => {
+  const root = mkdtempSync(join(tmpdir(), "upo-opencode-config-"))
+  const project = join(root, "project")
+  const shared = join(root, ".config", "prompt-optimizer", "config.json")
+  const config = join(project, ".prompt-optimizer.json")
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.mock.method(require("node:os"), "homedir", () => root)
+  mkdirSync(join(root, ".config", "prompt-optimizer"), { recursive: true })
+  mkdirSync(project)
+  writeFileSync(shared, '{"behavior":"preview","qualityGate":"light"}')
+  writeFileSync(config, '{"behavior":"auto","qualityGate":"full"}')
+
+  const projectSettings = resolveSettings(project, undefined, {})
+  assert.equal(projectSettings.qualityGate, "full")
+  assert.equal(projectSettings.sources.qualityGate, "project")
+
+  const replacement = config + ".new"
+  writeFileSync(replacement, '{"behavior":')
+  renameSync(replacement, config)
+  const invalid = resolveSettings(project, { behavior: "auto" }, {})
+  assert.equal(invalid.behavior, "off")
+  assert.equal(invalid.invalidConfig, true)
+
+  unlinkSync(config)
+  const inherited = resolveSettings(project, undefined, {})
+  assert.equal(inherited.behavior, "preview")
+  assert.equal(inherited.qualityGate, "light")
+  assert.equal(inherited.sources.qualityGate, "global")
+  assert.equal(inherited.invalidConfig, false)
 })
 
 test("invalid managed config cannot be overridden back to AUTO for the same turn", async () => {
@@ -519,6 +550,32 @@ test("scope=first is reserved until a supported model turn is processed", async 
   const supported = { system: [] as string[] }
   await hooks["experimental.chat.system.transform"]({ sessionID: "scope-late", model: { providerID: "openai", id: "gpt-5.6" } }, supported)
   assert.equal(supported.system.length, 1)
+})
+
+test("OpenCode session neutral override enables neutral shaping under global SKIP", async t => {
+  const root = mkdtempSync(join(tmpdir(), "upo-neutral-session-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  t.mock.method(require("node:os"), "homedir", () => root)
+  const folder = join(root, ".config", "opencode", "prompt-optimizer-sessions")
+  mkdirSync(folder, { recursive: true })
+  const writeSession = (sessionID: string, unsupportedModel: "skip" | "generic") =>
+    writeFileSync(join(folder, `${encodeURIComponent(sessionID)}.json`), JSON.stringify({ schemaVersion: 1, unsupportedModel }))
+
+  writeSession("neutral-generic", "generic")
+  const genericHooks = await plugin.server({ directory: root }, { behavior: "auto", scope: "all", qualityGate: "full", unsupportedModel: "skip" })
+  const neutral = { system: [] as string[] }
+  await genericHooks["chat.message"]({ sessionID: "neutral-generic", messageID: "m1" }, { parts: [{ type: "text", text: "Implement the requested change." }] })
+  await genericHooks["experimental.chat.system.transform"]({ sessionID: "neutral-generic", model: { providerID: "future", id: "future-model" } }, neutral)
+  assert.equal(neutral.system.length, 1)
+  assert.match(neutral.system[0], /Objective:/)
+  for (const hint of Object.values(PROFILE_HINTS)) assert.ok(!neutral.system[0].includes(hint), "neutral guidance must not claim a model profile")
+
+  writeSession("neutral-skip", "skip")
+  const skipHooks = await plugin.server({ directory: root }, { behavior: "auto", scope: "all", qualityGate: "full", unsupportedModel: "generic" })
+  const skipped = { system: [] as string[] }
+  await skipHooks["chat.message"]({ sessionID: "neutral-skip", messageID: "m1" }, { parts: [{ type: "text", text: "Implement the requested change." }] })
+  await skipHooks["experimental.chat.system.transform"]({ sessionID: "neutral-skip", model: { providerID: "future", id: "future-model" } }, skipped)
+  assert.deepEqual(skipped.system, [])
 })
 
 test("disabled pending turns cannot contaminate a later enabled turn", async () => {

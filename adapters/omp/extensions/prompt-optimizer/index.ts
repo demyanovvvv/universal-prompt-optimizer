@@ -6,9 +6,31 @@ type ManualCommandContext = RuntimeContext & {
   hasPendingMessages(): boolean
   runEphemeralTurn?(options: { promptText: string; dedupeReply: false }): Promise<{ replyText: string }>
 }
+
+const EXPERIMENT_FLAG = "prompt-optimizer-experiment"
+const READ_ONLY_PATH = String.raw`[\w-]+(?:[./][\w-]+)*\.[\w-]+`
+const READ_ONLY_EXPLANATION = new RegExp(
+  `^(?:Explain what \`${READ_ONLY_PATH}\` does\\. Read only\\.|Объясни, что делает \`${READ_ONLY_PATH}\`\\. Только чтение\\.)(?![\\s\\S])`,
+  "u",
+)
+
 export default function (pi: ExtensionAPI) {
   const z = pi.zod
-  const optimizer: ManualOptimizer = registerOptimizer(pi, z.object({ optimized_prompt: z.string().describe("The exact optimized prompt to execute after approval") }))
+  pi.registerFlag?.(EXPERIMENT_FLAG, {
+    description: "Prompt Optimizer experiment: auto-pass, brief-light, brief-full, or shared-guidance",
+    type: "string",
+  })
+  const optimizer: ManualOptimizer = registerOptimizer(
+    pi,
+    z.object({ optimized_prompt: z.string().describe("The exact optimized prompt to execute after approval") }),
+    event => {
+      const flag = pi.getFlag?.(EXPERIMENT_FLAG)
+      if (flag === "brief-light" || flag === "brief-full" || flag === "shared-guidance") return flag
+      if (flag === "auto-pass" && event.reason === "prompt"
+        && (event.images === undefined || (Array.isArray(event.images) && event.images.length === 0))
+        && typeof event.prompt === "string" && READ_ONLY_EXPLANATION.test(event.prompt)) return flag
+    },
+  )
 
   pi.registerCommand("prompt", {
     description: "Optimize and execute a task",

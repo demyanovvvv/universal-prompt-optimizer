@@ -115,11 +115,19 @@ export function normalizeModelID(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase().replace(/_/g, "-").split("/").at(-1) ?? "" : ""
 }
 
-export function resolvePiProfile(modelID: unknown): Profile | undefined {
-  const normalized = normalizeModelID(modelID)
-  const candidates = normalized.endsWith("-latest") ? [normalized.slice(0, -7), normalized] : [normalized]
-  for (const candidate of candidates) {
-    if (Object.hasOwn(EXACT_MODEL_ALIASES, candidate)) return EXACT_MODEL_ALIASES[candidate]
+export function modelIDCandidates(modelID: unknown): string[] {
+  if (typeof modelID !== "string") return []
+  const normalized = modelID.trim().toLowerCase().replace(/_/g, "-")
+  if (!normalized) return []
+  const leaf = normalized.split("/").at(-1) ?? normalized
+  const candidates = normalized === leaf ? [normalized] : [normalized, leaf]
+  if (leaf.endsWith("-latest")) candidates.push(leaf.slice(0, -"-latest".length))
+  return candidates.filter((candidate, index) => candidate && candidates.indexOf(candidate) === index)
+}
+
+export function resolvePiProfile(modelID: unknown, aliases: Record<string, Profile> = EXACT_MODEL_ALIASES): Profile | undefined {
+  for (const candidate of modelIDCandidates(modelID)) {
+    if (Object.hasOwn(aliases, candidate)) return aliases[candidate]
   }
   return undefined
 }

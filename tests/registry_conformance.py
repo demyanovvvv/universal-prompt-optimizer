@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 import importlib.util
 from pathlib import Path
@@ -27,7 +26,7 @@ SYNC_SPEC.loader.exec_module(SYNC)
 
 
 def normal(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return SYNC.normalize_model_id(value)
 
 
 def check() -> list[str]:
@@ -76,6 +75,15 @@ def check() -> list[str]:
                 errors.append(f"{profile_id}: invalid alias {alias!r}")
                 continue
             key = normal(alias)
+            if not key:
+                errors.append(f"{profile_id}: alias {alias!r} normalizes to an empty model ID")
+                continue
+            if key != alias:
+                errors.append(f"{profile_id}: alias {alias!r} is not canonically normalized ({key!r})")
+                continue
+            if "/" in key:
+                errors.append(f"{profile_id}: alias {alias!r} must be a single model ID leaf")
+                continue
             previous = aliases.get(key)
             if previous and previous != profile_id:
                 errors.append(f"ambiguous normalized alias {alias!r}: {previous} and {profile_id}")

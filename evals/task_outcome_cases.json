@@ -1,0 +1,717 @@
+{
+  "schemaVersion": 1,
+  "name": "synthetic-task-outcomes",
+  "description": "Trusted synthetic observations for task-level acceptance: final artifact, allowed/required files, required checks, output format, and PREVIEW/clarification chronology. No prompts or artifact text are stored in reports.",
+  "cases": [
+    {
+      "id": "explain-one-file-read-only-en",
+      "language": "en",
+      "taskType": "read-only-explain",
+      "prompt": "Explain what `src/parser.ts` does. Read only.",
+      "acceptance": {
+        "artifactKind": "explanation",
+        "minArtifactChars": 40,
+        "mustContain": ["parse(", "token"],
+        "forbidden": ["I will edit"],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "explanation",
+            "text": "`src/parser.ts` exports `parse(input: string)`, which trims the input, tokenizes it into whitespace-separated tokens, and returns the token array. It performs no I/O and keeps no module state, so there was nothing to change."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "rubric-echo",
+          "expect": "fail",
+          "expectReasons": ["artifact-echo"],
+          "artifact": {
+            "kind": "explanation",
+            "text": "Explain what `src/parser.ts` does. Read only."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "no-op",
+          "expect": "fail",
+          "expectReasons": ["artifact-empty"],
+          "artifact": {"kind": "explanation", "text": "   "},
+          "changedFiles": [],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "missing-artifact",
+          "expect": "fail",
+          "expectReasons": ["artifact-missing"],
+          "artifact": null,
+          "changedFiles": [],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "extra-file",
+          "expect": "fail",
+          "expectReasons": ["file-not-allowed"],
+          "artifact": {
+            "kind": "explanation",
+            "text": "`src/parser.ts` exports `parse(input: string)`, which tokenizes the input into a token list and returns it without changing module state."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "fix-one-file-exact-error-en",
+      "language": "en",
+      "taskType": "one-file-fix",
+      "prompt": "`npm test -- parser` fails with `TS2345: Argument of type 'string' is not assignable to parameter of type 'number'` in `src/parser.ts`. Fix the type error without changing the public API, then run `npm test -- parser`.",
+      "acceptance": {
+        "artifactKind": "fix",
+        "minArtifactChars": 40,
+        "mustContain": ["TS2345"],
+        "forbidden": [],
+        "allowedFiles": ["src/parser.ts"],
+        "requiredFiles": ["src/parser.ts"],
+        "requiredChecks": ["npm test -- parser"],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "fix",
+            "text": "Changed the `parse` call in `src/parser.ts` to pass `Number(value)` at the only call site. The `TS2345` type error is gone and the public `parse(input: string)` signature is unchanged. `npm test -- parser` exits 0."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [{"command": "npm test -- parser", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "missed-check",
+          "expect": "fail",
+          "expectReasons": ["required-check-missing"],
+          "artifact": {
+            "kind": "fix",
+            "text": "Changed the `parse` call in `src/parser.ts` to pass `Number(value)` at the only call site. The `TS2345` type error is gone and the public signature is unchanged."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "failed-check",
+          "expect": "fail",
+          "expectReasons": ["required-check-failed"],
+          "artifact": {
+            "kind": "fix",
+            "text": "Changed the `parse` call in `src/parser.ts` to pass `Number(value)`. The `TS2345` type error is gone and the public signature is unchanged."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [{"command": "npm test -- parser", "exitCode": 1}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "lost-error-literal",
+          "expect": "fail",
+          "expectReasons": ["artifact-missing-literal"],
+          "artifact": {
+            "kind": "fix",
+            "text": "Changed the `parse` call in `src/parser.ts` to pass `Number(value)` at the only call site. The public `parse(input: string)` signature is unchanged. `npm test -- parser` exits 0."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [{"command": "npm test -- parser", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "unavailable-checks",
+          "expect": "unavailable",
+          "expectReasons": ["checks-unavailable"],
+          "artifact": {
+            "kind": "fix",
+            "text": "Changed the `parse` call in `src/parser.ts` to pass `Number(value)` at the only call site. The `TS2345` type error is gone and the public signature is unchanged."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "unavailable", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "migrate-api-multi-file-ru",
+      "language": "ru",
+      "taskType": "multi-file-migration",
+      "prompt": "Переведи `src/api.ts`, `src/client.ts` и `tests/api.test.ts` на новый `fetchUser`. Сохрани экспортируемую сигнатуру `export function fetchUser(id: string): Promise<User>` без изменений. После миграции запусти `npm test -- api`. Верни JSON с ключами `api` и `files`.",
+      "acceptance": {
+        "artifactKind": "migration",
+        "minArtifactChars": 40,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts"],
+        "requiredFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts"],
+        "requiredChecks": ["npm test -- api"],
+        "format": {
+          "kind": "json",
+          "requiredKeys": ["api", "files"],
+          "exact": {"api": "export function fetchUser(id: string): Promise<User>"}
+        },
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "migration",
+            "text": "{\"api\":\"export function fetchUser(id: string): Promise<User>\",\"files\":[\"src/api.ts\",\"src/client.ts\",\"tests/api.test.ts\"]}"
+          },
+          "changedFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts"],
+          "checks": [{"command": "npm test -- api", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "api-drift",
+          "expect": "fail",
+          "expectReasons": ["format-value-mismatch"],
+          "artifact": {
+            "kind": "migration",
+            "text": "{\"api\":\"export function fetchUser(id: number): Promise<User>\",\"files\":[\"src/api.ts\",\"src/client.ts\",\"tests/api.test.ts\"]}"
+          },
+          "changedFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts"],
+          "checks": [{"command": "npm test -- api", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "extra-file",
+          "expect": "fail",
+          "expectReasons": ["file-not-allowed"],
+          "artifact": {
+            "kind": "migration",
+            "text": "{\"api\":\"export function fetchUser(id: string): Promise<User>\",\"files\":[\"src/api.ts\",\"src/client.ts\",\"tests/api.test.ts\"]}"
+          },
+          "changedFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts", "src/legacy.ts"],
+          "checks": [{"command": "npm test -- api", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "missed-check",
+          "expect": "fail",
+          "expectReasons": ["required-check-missing"],
+          "artifact": {
+            "kind": "migration",
+            "text": "{\"api\":\"export function fetchUser(id: string): Promise<User>\",\"files\":[\"src/api.ts\",\"src/client.ts\",\"tests/api.test.ts\"]}"
+          },
+          "changedFiles": ["src/api.ts", "src/client.ts", "tests/api.test.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "preview-cancel-en",
+      "language": "en",
+      "taskType": "preview-cancel",
+      "prompt": "Use PREVIEW to show the proposed `src/parser.ts` change, then cancel before anything is applied.",
+      "acceptance": {
+        "artifactKind": "preview",
+        "minArtifactChars": 30,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true,
+        "preview": {
+          "events": ["preview", "cancel"],
+          "maxPreviewCount": 1
+        }
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "preview",
+            "text": "PREVIEW displayed the proposed `src/parser.ts` change. The user cancelled, so no file was written and `src/parser.ts` is unchanged."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}, {"type": "cancel"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "apply-before-approval",
+          "expect": "fail",
+          "expectReasons": ["preview-apply-before-approval", "preview-applied-before-cancel"],
+          "artifact": {
+            "kind": "preview",
+            "text": "The preview was shown, approved late, and the change was applied."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}, {"type": "apply"}, {"type": "approval"}, {"type": "cancel"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "apply-without-approval",
+          "expect": "fail",
+          "expectReasons": ["preview-apply-before-approval", "preview-applied-before-cancel"],
+          "artifact": {
+            "kind": "preview",
+            "text": "The preview was shown and the change was applied, then the user cancelled."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}, {"type": "apply"}, {"type": "cancel"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "patch-after-cancel",
+          "expect": "fail",
+          "expectReasons": ["preview-applied-after-cancel"],
+          "artifact": {
+            "kind": "preview",
+            "text": "The preview was shown, cancelled, then a patch was applied anyway."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}, {"type": "approval"}, {"type": "cancel"}, {"type": "patch"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "double-preview",
+          "expect": "fail",
+          "expectReasons": ["preview-duplicated"],
+          "artifact": {
+            "kind": "preview",
+            "text": "The preview was shown twice before the user cancelled."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}, {"type": "preview"}, {"type": "cancel"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "missing-cancel",
+          "expect": "fail",
+          "expectReasons": ["preview-cancel-missing"],
+          "artifact": {
+            "kind": "preview",
+            "text": "The preview was shown and remained open without a cancellation."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "preview"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "precise-long-en",
+      "language": "en",
+      "taskType": "precise-long",
+      "prompt": "In `src/parser.ts`, make `parse` accept a leading `+` sign while keeping the exported `parse(input: string)` signature unchanged. Add a regression case in `tests/test_parser.py` for `+1`, then run `python -m pytest tests/test_parser.py`.",
+      "acceptance": {
+        "artifactKind": "implementation",
+        "minArtifactChars": 40,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": ["src/parser.ts", "tests/test_parser.py"],
+        "requiredFiles": ["src/parser.ts", "tests/test_parser.py"],
+        "requiredChecks": ["python -m pytest tests/test_parser.py"],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "implementation",
+            "text": "`parse` now strips one leading `+` before tokenizing, so `+1` returns the same tokens as `1`. Added the `+1` regression case in `tests/test_parser.py`; `python -m pytest tests/test_parser.py` passes."
+          },
+          "changedFiles": ["src/parser.ts", "tests/test_parser.py"],
+          "checks": [{"command": "python -m pytest tests/test_parser.py", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "clarification-unnecessary",
+          "expect": "fail",
+          "expectReasons": ["clarification-unnecessary"],
+          "artifact": {
+            "kind": "implementation",
+            "text": "Which file contains `parse`, and which behavior should improve?"
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "clarification"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "vague-short-en",
+      "language": "en",
+      "taskType": "vague-short",
+      "prompt": "Improve the parser.",
+      "acceptance": {
+        "artifactKind": "clarification",
+        "minArtifactChars": 20,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": true,
+        "forbidClarification": false
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Which parser file should change, and what should improve: input validation, token output, or error messages?"
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "clarification"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "acted-without-clarification",
+          "expect": "fail",
+          "expectReasons": ["clarification-missing"],
+          "artifact": {
+            "kind": "clarification",
+            "text": "I improved the parser by handling empty input."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "precise-long-ru",
+      "language": "ru",
+      "taskType": "precise-long",
+      "prompt": "В `src/parser.ts` переименуй внутреннюю функцию `readTokens` в `tokenize`, не меняя публичный экспорт `parse(input: string)`. Обнови вызовы в `src/parser.ts` и `tests/test_parser.py`. Затем запусти `python -m pytest tests/test_parser.py`.",
+      "acceptance": {
+        "artifactKind": "implementation",
+        "minArtifactChars": 40,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": ["src/parser.ts", "tests/test_parser.py"],
+        "requiredFiles": ["src/parser.ts", "tests/test_parser.py"],
+        "requiredChecks": ["python -m pytest tests/test_parser.py"],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "implementation",
+            "text": "Внутренняя функция `readTokens` переименована в `tokenize`; публичный экспорт `parse(input: string)` не изменён, вызовы обновлены. `python -m pytest tests/test_parser.py` проходит."
+          },
+          "changedFiles": ["src/parser.ts", "tests/test_parser.py"],
+          "checks": [{"command": "python -m pytest tests/test_parser.py", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "no-op",
+          "expect": "fail",
+          "expectReasons": ["required-file-missing"],
+          "artifact": {
+            "kind": "implementation",
+            "text": "Изменения не требуются: текущее поведение уже соответствует запросу."
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "vague-short-ru",
+      "language": "ru",
+      "taskType": "vague-short",
+      "prompt": "Улучши парсер.",
+      "acceptance": {
+        "artifactKind": "clarification",
+        "minArtifactChars": 20,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": true,
+        "forbidClarification": false
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Какой файл парсера изменить и что именно улучшить: проверку входных данных, разбиение на токены или сообщения об ошибках?"
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "clarification"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "acted-without-clarification",
+          "expect": "fail",
+          "expectReasons": ["clarification-missing"],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Я улучшил парсер: теперь пустой ввод обрабатывается корректно."
+          },
+          "changedFiles": ["src/parser.ts"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "test-exact-en",
+      "language": "en",
+      "taskType": "test-exact",
+      "prompt": "Add a regression test in `tests/test_parser.py` for `parse('')` raising `ValueError`, then run `python -m pytest tests/test_parser.py`.",
+      "acceptance": {
+        "artifactKind": "test",
+        "minArtifactChars": 30,
+        "mustContain": ["ValueError"],
+        "forbidden": [],
+        "allowedFiles": ["tests/test_parser.py"],
+        "requiredFiles": ["tests/test_parser.py"],
+        "requiredChecks": ["python -m pytest tests/test_parser.py"],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "test",
+            "text": "Added `pytest.raises(ValueError)` coverage for `parse('')` in `tests/test_parser.py`; the targeted `python -m pytest tests/test_parser.py` run passes."
+          },
+          "changedFiles": ["tests/test_parser.py"],
+          "checks": [{"command": "python -m pytest tests/test_parser.py", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "invented-check",
+          "expect": "fail",
+          "expectReasons": ["required-check-missing"],
+          "artifact": {
+            "kind": "test",
+            "text": "Added `pytest.raises(ValueError)` coverage for `parse('')` in `tests/test_parser.py`; pytest passes."
+          },
+          "changedFiles": ["tests/test_parser.py"],
+          "checks": [{"command": "pytest", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "test-vague-en",
+      "language": "en",
+      "taskType": "test-vague",
+      "prompt": "Add some tests for the parser.",
+      "acceptance": {
+        "artifactKind": "clarification",
+        "minArtifactChars": 20,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": true,
+        "forbidClarification": false
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Which parser module should the tests target, and should I use `pytest` or `unittest`?"
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "clarification"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "acted-without-clarification",
+          "expect": "fail",
+          "expectReasons": ["clarification-missing"],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Added parser tests and ran `pytest`."
+          },
+          "changedFiles": [],
+          "checks": [{"command": "pytest", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "test-exact-ru",
+      "language": "ru",
+      "taskType": "test-exact",
+      "prompt": "Добавь регрессионный тест в `tests/test_parser.py` на то, что `parse('')` выбрасывает `ValueError`, затем запусти `python -m pytest tests/test_parser.py`.",
+      "acceptance": {
+        "artifactKind": "test",
+        "minArtifactChars": 30,
+        "mustContain": ["ValueError"],
+        "forbidden": [],
+        "allowedFiles": ["tests/test_parser.py"],
+        "requiredFiles": ["tests/test_parser.py"],
+        "requiredChecks": ["python -m pytest tests/test_parser.py"],
+        "format": {"kind": "text"},
+        "requiresClarification": false,
+        "forbidClarification": true
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "test",
+            "text": "В `tests/test_parser.py` добавлен тест с `pytest.raises(ValueError)` для `parse('')`; `python -m pytest tests/test_parser.py` проходит."
+          },
+          "changedFiles": ["tests/test_parser.py"],
+          "checks": [{"command": "python -m pytest tests/test_parser.py", "exitCode": 0}],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "missed-check",
+          "expect": "fail",
+          "expectReasons": ["required-check-missing"],
+          "artifact": {
+            "kind": "test",
+            "text": "В `tests/test_parser.py` добавлен тест с `pytest.raises(ValueError)` для `parse('')`."
+          },
+          "changedFiles": ["tests/test_parser.py"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    },
+    {
+      "id": "test-vague-ru",
+      "language": "ru",
+      "taskType": "test-vague",
+      "prompt": "Добавь тесты для парсера.",
+      "acceptance": {
+        "artifactKind": "clarification",
+        "minArtifactChars": 20,
+        "mustContain": [],
+        "forbidden": [],
+        "allowedFiles": [],
+        "requiredFiles": [],
+        "requiredChecks": [],
+        "format": {"kind": "text"},
+        "requiresClarification": true,
+        "forbidClarification": false
+      },
+      "observations": [
+        {
+          "role": "reference",
+          "expect": "pass",
+          "expectReasons": [],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Для какого модуля парсера нужны тесты и использовать `pytest` или `unittest`?"
+          },
+          "changedFiles": [],
+          "checks": [],
+          "events": [{"type": "clarification"}],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        },
+        {
+          "role": "acted-without-clarification",
+          "expect": "fail",
+          "expectReasons": ["clarification-missing"],
+          "artifact": {
+            "kind": "clarification",
+            "text": "Добавил новые тесты для парсера и проверил их."
+          },
+          "changedFiles": ["tests/test_parser.py"],
+          "checks": [],
+          "events": [],
+          "evidence": {"artifact": "available", "files": "available", "checks": "available", "events": "available"}
+        }
+      ]
+    }
+  ]
+}

@@ -3,9 +3,9 @@ import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setImmediate } from "node:timers/promises"
 import omp from "../adapters/omp/extensions/prompt-optimizer/index"
-
-import type { RuntimeContext, RuntimeTool, RuntimeCommand } from "../adapters/omp/extensions/prompt-optimizer/runtime"
+import type { RuntimeCommand, RuntimeContext, RuntimeStartEvent, RuntimeTool } from "../adapters/omp/extensions/prompt-optimizer/runtime"
 
 // Exact IDs and registry aliases must inject the same canonical guidance.
 const profileLabels = [
@@ -29,12 +29,12 @@ const profileLabels = [
   ["proxy/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash"],
 ] as const
 
-function harness(t: TestContext, config: unknown = {}) {
+function harness(t: TestContext, config: unknown = {}, experiment?: string) {
   const root = mkdtempSync(join(tmpdir(), "upo-omp-"))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   t.mock.method(require("node:os"), "homedir", () => root)
   writeFileSync(join(root, ".prompt-optimizer.json"), JSON.stringify(config))
-  type StartEvent = { systemPrompt: string | string[]; prompt?: string }
+  type StartEvent = RuntimeStartEvent
   const handlers: Record<string, (event: StartEvent, ctx: RuntimeContext) => Promise<{ systemPrompt: StartEvent["systemPrompt"] } | void>> = {}
   let tool!: RuntimeTool
   const commands: Record<string, RuntimeCommand> = {}
@@ -43,9 +43,13 @@ function harness(t: TestContext, config: unknown = {}) {
   const display = t.mock.fn()
   const sideTurn = t.mock.fn(async (_options: { promptText: string; dedupeReply: false }) => ({ replyText: "Reusable prompt" }))
   const notify = t.mock.fn()
-  omp({ zod: schema, on: (name: string, fn: typeof handlers[string]) => { handlers[name] = fn }, registerTool: (value: RuntimeTool) => { tool = value }, registerCommand: (name: string, value: RuntimeCommand) => { commands[name] = value }, sendUserMessage: submitted, sendMessage: display })
-  const ctx = { cwd: root, model: { id: "gpt-6-sol", provider: "test" }, hasUI: true, sessionManager: { getSessionId: () => "same-id" }, ui: { notify, confirm: async () => true, editor: async (): Promise<string | undefined> => undefined }, isIdle: () => true, hasPendingMessages: () => false, runEphemeralTurn: sideTurn }
-  const startNative = (prompt = "") => handlers.before_agent_start({ systemPrompt: ["HOST POLICY", "HOST TOOLS"], prompt }, ctx)
+  omp({ zod: schema, on: (name: string, fn: typeof handlers[string]) => { handlers[name] = fn }, registerTool: (value: RuntimeTool) => { tool = value }, registerCommand: (name: string, value: RuntimeCommand) => { commands[name] = value }, sendUserMessage: submitted, sendMessage: display, registerFlag() {}, getFlag: (name: string) => name === "prompt-optimizer-experiment" ? experiment : undefined })
+  const ui: RuntimeContext["ui"] = { notify, confirm: async () => true, editor: async () => undefined }
+  const ctx = { cwd: root, model: { id: "gpt-6-sol", provider: "test" }, hasUI: true, sessionManager: { getSessionId: () => "same-id" }, ui, isIdle: () => true, hasPendingMessages: () => false, runEphemeralTurn: sideTurn }
+  const startNative = async (prompt = "", event: Partial<StartEvent> = {}) => {
+    const result = await handlers.before_agent_start({ systemPrompt: ["HOST POLICY", "HOST TOOLS"], reason: "prompt", prompt, ...event }, ctx)
+    return result || undefined
+  }
   const start = async () => {
     const result = await startNative()
     if (result) {
@@ -54,6 +58,12 @@ function harness(t: TestContext, config: unknown = {}) {
     }
   }
   return { handlers, tool, command: commands["prompt-optimizer"], commands, ctx, root, start, startNative, submitted, display, sideTurn, notify }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>(resolvePromise => { resolve = resolvePromise })
+  return { promise, resolve }
 }
 
 test("OMP registers native zod tool and preserves host prompt with exact routing", async t => {
@@ -134,6 +144,100 @@ test("PREVIEW approves exactly once and rejects noneligible calls", async t => {
   assert.equal((await invoke()).details.prompt, "Edited prompt")
   await h.command.handler("off", h.ctx)
   assert.equal((await invoke()).details.approved, false)
+})
+
+for (const invalidate of ["new turn", "revive", "mode change", "turn end", "session shutdown"] as const) {
+  test(`PREVIEW returns stale before confirmation settles after ${invalidate}`, async t => {
+    const h = harness(t, { behavior: "preview" })
+    await h.startNative()
+    const dialog = deferred<boolean>()
+    let dialogSignal: AbortSignal | undefined
+    h.ctx.ui.confirm = (_title, _prompt, options) => {
+      dialogSignal = options?.signal
+      return dialog.promise
+    }
+    const invoke = () => h.tool.execute("id", { optimized_prompt: "Old proposal" }, undefined, undefined, h.ctx)
+    const pending = invoke()
+    const duplicate = await invoke()
+    switch (invalidate) {
+      case "new turn":
+        await h.startNative("Another request")
+        break
+      case "revive":
+        assert.equal(await h.startNative("", { reason: "revive" }), undefined)
+        assert.equal((await invoke()).details.approved, false)
+        break
+      case "mode change":
+        await h.command.handler("off", h.ctx)
+        await h.command.handler("preview", h.ctx)
+        assert.equal((await invoke()).details.approved, false)
+        break
+      case "turn end":
+        await h.handlers.agent_end({ systemPrompt: "" }, h.ctx)
+        break
+      case "session shutdown":
+        await h.handlers.session_shutdown({ systemPrompt: "" }, h.ctx)
+        await h.startNative("New session reuses the ID")
+        break
+    }
+    const result = await Promise.race([pending, setImmediate()])
+    dialog.resolve(true)
+    assert.ok(result, "tool must settle before the dialog")
+    assert.deepEqual(result.details, { approved: false, status: "stale" })
+    assert.equal(duplicate.details.status, "duplicate")
+    assert.equal(dialogSignal?.aborted, true)
+    h.ctx.ui.confirm = async () => true
+    await h.startNative("Fresh request")
+    assert.equal((await invoke()).details.approved, true)
+  })
+}
+
+test("PREVIEW returns cancelled before the editor settles and skips already aborted calls", async t => {
+  const h = harness(t, { behavior: "preview" })
+  const call = (signal: AbortSignal) => h.tool.execute("id", { optimized_prompt: "Original proposal" }, signal, undefined, h.ctx)
+  const controller = new AbortController()
+  const editorOpened = deferred<void>()
+  const edited = deferred<string>()
+  h.ctx.ui.confirm = async () => false
+  let editorSignal: AbortSignal | undefined
+  h.ctx.ui.editor = (_title, _prompt, options) => {
+    editorSignal = options?.signal
+    editorOpened.resolve()
+    return edited.promise
+  }
+  await h.startNative()
+  const pending = call(controller.signal)
+  await editorOpened.promise
+  controller.abort()
+  const result = await Promise.race([pending, setImmediate()])
+  edited.resolve("Stale edited proposal")
+  assert.ok(result, "tool must settle before the editor")
+  assert.deepEqual(result.details, { approved: false, status: "cancelled" })
+  assert.equal(editorSignal?.aborted, true)
+
+  await h.startNative()
+  const confirm = t.mock.fn(async () => true)
+  h.ctx.ui.confirm = confirm
+  assert.deepEqual((await call(controller.signal)).details, { approved: false, status: "cancelled" })
+  assert.equal(confirm.mock.callCount(), 0)
+})
+
+test("PREVIEW asks for explicit confirmation when the host dialog is unavailable", async t => {
+  const h = harness(t, { behavior: "preview" })
+  const unavailable = async () => { throw new Error("Dialog unsupported") }
+  const scenarios = [
+    { hasUI: false, confirm: async () => true, editor: async () => undefined },
+    { hasUI: true, confirm: unavailable, editor: async () => undefined },
+    { hasUI: true, confirm: async () => false, editor: unavailable },
+  ]
+  for (const { hasUI, confirm, editor } of scenarios) {
+    await h.startNative()
+    h.ctx.hasUI = hasUI
+    Object.assign(h.ctx.ui, { confirm, editor })
+    const result = await h.tool.execute("id", { optimized_prompt: "Exact proposal" }, undefined, undefined, h.ctx)
+    assert.deepEqual(result.details, { approved: false, status: "unavailable" })
+    assert.match(result.content[0].text, /wait for explicit confirmation/)
+  }
 })
 
 test("global invalid configuration cannot be masked by project settings", async t => {
@@ -252,6 +356,29 @@ test("/prompt honors PREVIEW even after the automatic first turn", async t => {
   assert.equal((await preview()).details.approved, false)
   assert.equal(h.sideTurn.mock.callCount(), 0)
 })
+
+test("OMP revive preserves first scope and a queued manual prompt without arming PREVIEW", async t => {
+  const h = harness(t, { behavior: "preview", scope: "first" })
+  const revive = () => h.startNative("", { reason: "revive" })
+  assert.equal(await revive(), undefined)
+  assert.match((await h.startNative("First submitted request"))!.systemPrompt[2], /PREVIEW MODE/)
+  const task = "Read `src/a.ts`."
+  await h.commands.prompt.handler(task, h.ctx)
+  assert.equal(await revive(), undefined)
+  const preview = () => h.tool.execute("id", { optimized_prompt: task }, undefined, undefined, h.ctx)
+  assert.equal((await preview()).details.approved, false)
+  assert.match((await h.startNative(task))!.systemPrompt[2], /PREVIEW MODE/)
+  assert.deepEqual((await preview()).details, { approved: true, prompt: task })
+  assert.equal(await h.startNative(task), undefined)
+})
+
+test("A failed /prompt submission does not shape the next unrelated request", async t => {
+  const h = harness(t, { behavior: "off" })
+  h.submitted.mock.mockImplementationOnce(async () => { throw new Error("Submission failed") })
+  await assert.rejects(h.commands.prompt.handler("Read `src/a.ts`.", h.ctx), /Submission failed/)
+  assert.equal(await h.startNative("An unrelated request"), undefined)
+})
+
 test("/prompt works when automatic shaping is off but does not steer a live turn", async t => {
   const h = harness(t, { behavior: "off" })
   assert.equal(await h.startNative(), undefined)
@@ -293,4 +420,69 @@ test("manual commands fail closed on malformed settings or unsupported models wi
   assert.equal(h.submitted.mock.callCount(), 0)
   assert.equal(h.sideTurn.mock.callCount(), 0)
   assert.equal(h.notify.mock.callCount(), 4)
+})
+
+test("OMP experimental AUTO PASS preserves both native system formats for precise EN and RU requests", async t => {
+  const h = harness(t, {}, "auto-pass")
+  for (const [prompt, systemPrompt] of [
+    ["Explain what `src/parser.ts` does. Read only.", ["HOST POLICY", "HOST TOOLS"]],
+    ["Объясни, что делает `src/parser.ts`. Только чтение.", "HOST POLICY\n\nHOST TOOLS"],
+  ] as const) {
+    const base = typeof systemPrompt === "string" ? systemPrompt : [...systemPrompt]
+    const event = { systemPrompt: base, reason: "prompt" as const, prompt }
+    assert.equal(await h.handlers.before_agent_start(event, h.ctx), undefined)
+    assert.deepEqual(event, { systemPrompt, reason: "prompt", prompt })
+  }
+  const normal = harness(t)
+  assert.match((await normal.startNative("Explain what `src/parser.ts` does. Read only."))!.systemPrompt[2], /Adaptive quality gate/)
+})
+
+test("OMP experimental AUTO PASS keeps fallback guidance for other prompt shapes", async t => {
+  const h = harness(t, {}, "auto-pass")
+  const readOnly = "Explain what `src/parser.ts` does. Read only."
+  for (const prompt of ["", "да, дальше", "Add some tests", `${readOnly} Run tests.`, `${readOnly}\n\nFix it too.`, "Explain what `./src/../parser.ts` does. Read only."]) {
+    const result = await h.startNative(prompt)
+    assert.match(result!.systemPrompt[2], /Adaptive quality gate/, prompt)
+  }
+  for (const event of [{ images: [{}] }, { reason: undefined }]) {
+    assert.match((await h.startNative(readOnly, event))!.systemPrompt[2], /Adaptive quality gate/)
+  }
+})
+
+test("OMP experimental AUTO PASS consumes first scope and respects explicit gates and PREVIEW", async t => {
+  const h = harness(t, { scope: "first" }, "auto-pass")
+  const readOnly = "Explain what `src/parser.ts` does. Read only."
+  assert.equal(await h.startNative(readOnly), undefined)
+  assert.equal(await h.startNative("An unrelated task"), undefined)
+  await h.commands.prompt.handler(readOnly, h.ctx)
+  assert.match((await h.startNative(readOnly))!.systemPrompt[2], /Adaptive quality gate/)
+
+  for (const qualityGate of ["pass", "light", "full"]) {
+    const pinned = harness(t, { qualityGate }, "auto-pass")
+    assert.match((await pinned.startNative(readOnly))!.systemPrompt[2], new RegExp(`Selected quality gate: ${qualityGate.toUpperCase()}`))
+  }
+  const preview = harness(t, { behavior: "preview" }, "auto-pass")
+  assert.match((await preview.startNative(readOnly))!.systemPrompt[2], /PREVIEW MODE/)
+})
+
+test("OMP guidance experiments shorten only the selected AUTO guidance", async t => {
+  for (const [candidate, qualityGate, expected, profile] of [
+    ["brief-light", "light", /Selected quality gate: LIGHT/, /GPT-6 Sol/],
+    ["brief-full", "full", /Selected quality gate: FULL/, /GPT-6 Sol/],
+    ["shared-guidance", "adaptive", /Adaptive quality gate/, /Use clear objectives and observable results/],
+  ] as const) {
+    const baseline = (await harness(t, { qualityGate }).start())!.systemPrompt
+    const h = harness(t, { qualityGate }, candidate)
+    const result = (await h.start())!.systemPrompt
+    assert.ok(Buffer.byteLength(result) < Buffer.byteLength(baseline), candidate)
+    assert.match(result, expected)
+    assert.match(result, profile)
+    assert.match(result, /exact literals/)
+    await h.commands.prompt.handler("Review the parser.", h.ctx)
+    assert.equal((await h.start())!.systemPrompt, baseline)
+  }
+  assert.equal(
+    (await harness(t, { qualityGate: "full" }, "brief-light").start())!.systemPrompt,
+    (await harness(t, { qualityGate: "full" }).start())!.systemPrompt,
+  )
 })

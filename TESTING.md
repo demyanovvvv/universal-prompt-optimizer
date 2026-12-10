@@ -17,6 +17,8 @@ The repository uses a layered test strategy. Select the narrowest checks that co
 
 Focused checks do not replace additional checks required by the specific change or by CI.
 
+For task-outcome evaluation changes, run `python -B -m unittest discover -s tests -p test_task_outcomes.py -v` to check the acceptance rules against reference, failing, and unavailable observations.
+
 ## Interactive installer
 
 - Bare `./install.sh` starts the English visual wizard.

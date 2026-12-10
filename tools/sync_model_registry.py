@@ -31,6 +31,10 @@ def load_profiles() -> list[dict[str, object]]:
     return result
 
 
+def normalize_model_id(value: str) -> str:
+    return value.strip().lower().replace("_", "-")
+
+
 def render_json(profiles: list[dict[str, object]]) -> str:
     return json.dumps({"schemaVersion": 1, "profiles": profiles}, ensure_ascii=False, indent=2) + "\n"
 
@@ -81,11 +85,19 @@ def render_pi_ts(profiles: list[dict[str, object]]) -> str:
         '  return typeof value === "string" ? value.trim().toLowerCase().replace(/_/g, "-").split("/").at(-1) ?? "" : ""',
         "}",
         "",
-        "export function resolvePiProfile(modelID: unknown): Profile | undefined {",
-        "  const normalized = normalizeModelID(modelID)",
-        '  const candidates = normalized.endsWith("-latest") ? [normalized.slice(0, -7), normalized] : [normalized]',
-        "  for (const candidate of candidates) {",
-        "    if (Object.hasOwn(EXACT_MODEL_ALIASES, candidate)) return EXACT_MODEL_ALIASES[candidate]",
+        "export function modelIDCandidates(modelID: unknown): string[] {",
+        '  if (typeof modelID !== "string") return []',
+        '  const normalized = modelID.trim().toLowerCase().replace(/_/g, "-")',
+        "  if (!normalized) return []",
+        '  const leaf = normalized.split("/").at(-1) ?? normalized',
+        "  const candidates = normalized === leaf ? [normalized] : [normalized, leaf]",
+        '  if (leaf.endsWith("-latest")) candidates.push(leaf.slice(0, -"-latest".length))',
+        "  return candidates.filter((candidate, index) => candidate && candidates.indexOf(candidate) === index)",
+        "}",
+        "",
+        "export function resolvePiProfile(modelID: unknown, aliases: Record<string, Profile> = EXACT_MODEL_ALIASES): Profile | undefined {",
+        "  for (const candidate of modelIDCandidates(modelID)) {",
+        "    if (Object.hasOwn(aliases, candidate)) return aliases[candidate]",
         "  }",
         "  return undefined",
         "}",
@@ -108,7 +120,7 @@ def main() -> int:
     gemini_path = ROOT / 'adapters/gemini-cli/hooks/prompt-preflight.py'
     gemini = gemini_path.read_text(encoding='utf-8')
     start = gemini.index('    profiles = {', gemini.index('def exact_profile_for'))
-    end = gemini.index('\n    if leaf in profiles:', start)
+    end = gemini.index('\n    }\n', start) + len('\n    }')
     aliases = {alias: item['id'] for item in profiles for alias in item['aliases']}
     table = '    profiles = ' + json.dumps(aliases, indent=4).replace('\n', '\n    ')
     gemini = gemini[:start] + table + gemini[end:]

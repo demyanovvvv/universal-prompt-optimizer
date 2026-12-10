@@ -9,10 +9,20 @@ export type RuntimeContext = {
   model?: { id?: string; provider?: string }
   hasUI: boolean
   sessionManager?: { getSessionId?(): string }
-  ui: { notify(message: string, level: string): void; confirm(title: string, prompt: string): Promise<boolean>; editor(title: string, prompt: string): Promise<string | undefined> }
+  ui: {
+    notify(message: string, level: string): void
+    confirm(title: string, prompt: string, options?: { signal?: AbortSignal }): Promise<boolean>
+    editor(title: string, prompt: string, options?: { signal?: AbortSignal }): Promise<string | undefined>
+  }
 }
-export type RuntimeStartEvent = { systemPrompt: RuntimeSystemPrompt; prompt?: string }
-type RuntimeResult = { content: { type: string; text: string }[]; details: { approved: boolean; prompt?: string } }
+export type RuntimeStartEvent = {
+  systemPrompt: RuntimeSystemPrompt
+  prompt?: string
+  reason?: "prompt" | "revive"
+  images?: readonly unknown[]
+}
+type PreviewFailure = "cancelled" | "stale" | "unavailable" | "rejected" | "duplicate"
+type RuntimeResult = { content: { type: string; text: string }[]; details: { approved: boolean; prompt?: string; status?: PreviewFailure } }
 export type RuntimeTool = { name: string; label: string; description: string; parameters: unknown; execute(id: string, params: { optimized_prompt: string }, signal: AbortSignal | undefined, update: unknown, ctx: RuntimeContext): Promise<RuntimeResult> }
 export type RuntimeCommand = { description: string; handler(args: string, ctx: RuntimeContext): Promise<void> }
 export type RuntimeSystemPrompt = string | string[]
@@ -24,6 +34,8 @@ export type RuntimeAPI = {
 type Behavior = "auto" | "preview" | "off"
 type Scope = "first" | "all"
 type QualityGate = "pass" | "light" | "full" | "adaptive"
+type ShapingExperiment = "auto-pass" | "brief-light" | "brief-full" | "shared-guidance"
+type PreviewTurn = { used: boolean; cancelDialog?: () => void }
 export type OptimizerSettings = { behavior: Behavior; scope: Scope; qualityGate: QualityGate; unsupportedModel: "skip"|"generic"; invalid: boolean }
 export type ManualOptimizer = {
   manualGuidance(ctx: RuntimeContext): string | undefined
@@ -37,6 +49,9 @@ const FULL_DETAILS = `Build a concise brief from task-relevant context; include 
 const ADAPTIVE_GATE = `Adaptive quality gate: select before profile guidance. PASS when the request is already precise; keep it unchanged without a duplicate brief or profile shaping. LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. FULL only for ${FULL_ELIGIBILITY} If FULL is selected, use only task-relevant context and details that change execution.`
 const LIGHT_GATE = `Selected quality gate: LIGHT. Add only a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion.`
 const FULL_GATE = `Selected quality gate: FULL. Use a full brief only for ${FULL_ELIGIBILITY} ${FULL_DETAILS}`
+const BRIEF_LIGHT_GATE = "Selected quality gate: LIGHT. Fill only a missing detail that changes execution."
+const BRIEF_FULL_GATE = "Selected quality gate: FULL. For a genuinely complex task, use a concise brief with relevant scope, constraints and verification."
+const SHARED_GUIDANCE = "Use clear objectives and observable results."
 const PASS_GATE = `Selected quality gate: PASS. Keep a precise request unchanged; otherwise use only the leanest model-appropriate normalization without new requirements or unnecessary structure.`
 const PREVIEW = `PREVIEW MODE: form the exact prompt under the selected quality gate and call prompt_optimizer_preview exactly once for this user-turn before mutating/external work. Read-only context resolution may happen first. If PASS leaves the request unchanged, show the original text. After explicit approval, execute the approved or edited prompt; do not preview again this turn.`
 const AUTO = `AUTO MODE: apply the selected quality gate, then execute authorized work in this turn.`
@@ -163,24 +178,40 @@ function readConfig(paths: string[], cache: Map<string, ConfigFileSnapshot>): Co
   return { data, invalid }
 }
 
-export function registerOptimizer(pi: RuntimeAPI, parameters: unknown): ManualOptimizer {
+export function registerOptimizer(
+  pi: RuntimeAPI,
+  parameters: unknown,
+  selectExperiment?: (event: RuntimeStartEvent) => ShapingExperiment | undefined,
+): ManualOptimizer {
 const sessionBehaviors = new Map<string, Behavior>()
 const sessionTurns = new Map<string, number>()
-const previewedTurns = new Map<string, number>()
-const manualPreviewSessions = new Set<string>()
 const manualPrompts = new Set<string>()
+const previewTurns = new Map<string, PreviewTurn>()
 
 const configCache = new Map<string, ConfigFileSnapshot>()
 
 function boundSessions(sid: string): void {
   if (!sessionTurns.has(sid) && sessionTurns.size >= 200) {
     const oldest = sessionTurns.keys().next().value as string
-    sessionTurns.delete(oldest)
-    sessionBehaviors.delete(oldest)
-    previewedTurns.delete(oldest)
-    manualPreviewSessions.delete(oldest)
-    manualPrompts.delete(oldest)
+    clearSession(oldest)
   }
+}
+
+function clearPreview(sid: string): void {
+  const preview = previewTurns.get(sid)
+  previewTurns.delete(sid)
+  preview?.cancelDialog?.()
+}
+
+function clearSession(sid: string): void {
+  clearPreview(sid)
+  sessionBehaviors.delete(sid)
+  sessionTurns.delete(sid)
+  manualPrompts.delete(sid)
+}
+
+function previewResult(status: PreviewFailure, text: string): RuntimeResult {
+  return { content: [{ type: "text", text }], details: { approved: false, status } }
 }
 
 function cfg(ctx: RuntimeContext): OptimizerSettings {
@@ -196,13 +227,16 @@ function cfg(ctx: RuntimeContext): OptimizerSettings {
   }
 }
 
-function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | undefined {
+function guidance(ctx: RuntimeContext, settings: OptimizerSettings, experiment?: ShapingExperiment): string | undefined {
   if (settings.invalid) return
   const hint = hintFor(ctx.model)
   if (!hint && settings.unsupportedModel === "skip") return
-  return `${BASE_GATE}\n${gateInstructions(settings.qualityGate)}\n${hint ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}`
+  const gate = experiment === "brief-light" && settings.qualityGate === "light" ? BRIEF_LIGHT_GATE
+    : experiment === "brief-full" && settings.qualityGate === "full" ? BRIEF_FULL_GATE
+    : gateInstructions(settings.qualityGate)
+  const profile = hint && experiment === "shared-guidance" ? SHARED_GUIDANCE : hint
+  return `${BASE_GATE}\n${gate}\n${profile ?? 'Neutral model fallback: use model/provider-neutral shaping only.'}`
 }
-
   pi.on("session_start", async (_event: unknown, ctx:RuntimeContext) => {
     const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
     boundSessions(sid)
@@ -210,11 +244,7 @@ function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | un
   })
   pi.on("session_shutdown", async (_event: unknown, ctx:RuntimeContext) => {
     const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
-    sessionBehaviors.delete(sid)
-    sessionTurns.delete(sid)
-    previewedTurns.delete(sid)
-    manualPreviewSessions.delete(sid)
-    manualPrompts.delete(sid)
+    clearSession(sid)
   })
 
   pi.registerTool({
@@ -222,26 +252,67 @@ function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | un
     label: "Prompt preview",
     description: "Show the exact optimized execution prompt for approval in Prompt Optimizer PREVIEW mode. Call once before mutating/external work when PREVIEW is active.",
     parameters,
-    async execute(_id: string, params: { optimized_prompt: string }, _signal: AbortSignal | undefined, _update: unknown, ctx:RuntimeContext) {
+    async execute(_id: string, params: { optimized_prompt: string }, signal: AbortSignal | undefined, _update: unknown, ctx:RuntimeContext) {
       const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
+      const preview = previewTurns.get(sid)
       const settings = cfg(ctx)
-      const turn = sessionTurns.get(sid) ?? 0
-      const hint = hintFor(ctx.model)
-      const eligible = turn > 0 && settings.behavior === "preview"
-        && (settings.scope !== "first" || turn === 1 || manualPreviewSessions.has(sid))
-      if (!eligible || (!hint && settings.unsupportedModel === 'skip')) {
-        return { content:[{type:'text',text:'PREVIEW_REJECTED: this turn is not eligible for Prompt Optimizer PREVIEW.'}], details:{approved:false} }
+      if (!preview || settings.behavior !== "preview" || (settings.unsupportedModel === "skip" && !hintFor(ctx.model))) {
+        return previewResult("rejected", "PREVIEW_REJECTED: this turn is not eligible for Prompt Optimizer PREVIEW.")
       }
-      if (previewedTurns.get(sid) === turn) {
-        return { content:[{type:'text',text:'PREVIEW_REJECTED: this user-turn already has a preview.'}], details:{approved:false} }
+      if (preview.used) {
+        return previewResult("duplicate", "PREVIEW_REJECTED: this user-turn already has a preview.")
       }
-      if (!ctx.hasUI) return { content:[{type:'text',text:'PREVIEW_UNAVAILABLE: no interactive UI. Print the optimized prompt and wait for explicit confirmation.'}], details:{approved:false} }
-      previewedTurns.set(sid, turn)
-      const ok = await ctx.ui.confirm("Prompt preview", params.optimized_prompt)
-      if (ok) return { content:[{type:'text',text:`PROMPT_PREVIEW_APPROVED\n${params.optimized_prompt}`}], details:{approved:true,prompt:params.optimized_prompt} }
-      const edited = await ctx.ui.editor("Изменить prompt", params.optimized_prompt)
-      if (typeof edited === 'string' && edited.trim()) return { content:[{type:'text',text:`PROMPT_PREVIEW_EDITED_AND_APPROVED\n${edited}`}], details:{approved:true,prompt:edited} }
-      return { content:[{type:'text',text:'PROMPT_PREVIEW_REJECTED. Do not execute mutating/external work.'}], details:{approved:false} }
+      const reject = "PROMPT_PREVIEW_REJECTED. Do not execute mutating/external work."
+      if (signal?.aborted) return previewResult("cancelled", reject)
+      if (!ctx.hasUI) {
+        return previewResult("unavailable", "PREVIEW_UNAVAILABLE: no interactive UI. Print the optimized prompt and wait for explicit confirmation.")
+      }
+
+      const dialog = new AbortController()
+      preview.used = true
+      let cancel!: () => void
+      const cancelled = new Promise<undefined>(resolve => {
+        cancel = () => {
+          resolve(undefined)
+          dialog.abort()
+        }
+      })
+      preview.cancelDialog = cancel
+      const invalidation = () => {
+        if (signal?.aborted) return previewResult("cancelled", reject)
+        if (previewTurns.get(sid) !== preview
+          || String(ctx.sessionManager?.getSessionId?.() ?? "__default__") !== sid
+          || cfg(ctx).behavior !== "preview") {
+          return previewResult("stale", "PROMPT_PREVIEW_STALE: this preview is no longer for the current user turn. Do not execute mutating/external work.")
+        }
+      }
+      signal?.addEventListener("abort", cancel, { once: true })
+
+      try {
+        const confirmed = await Promise.race([
+          ctx.ui.confirm("Prompt preview", params.optimized_prompt, { signal: dialog.signal }),
+          cancelled,
+        ])
+        const afterConfirm = invalidation()
+        if (afterConfirm) return afterConfirm
+        if (confirmed) {
+          return { content: [{ type: "text", text: `PROMPT_PREVIEW_APPROVED\n${params.optimized_prompt}` }], details: { approved: true, prompt: params.optimized_prompt } }
+        }
+
+        const edited = await Promise.race([
+          ctx.ui.editor("Изменить prompt", params.optimized_prompt, { signal: dialog.signal }),
+          cancelled,
+        ])
+        const afterEdit = invalidation()
+        if (afterEdit) return afterEdit
+        if (!edited?.trim()) return previewResult("rejected", reject)
+        return { content: [{ type: "text", text: `PROMPT_PREVIEW_EDITED_AND_APPROVED\n${edited}` }], details: { approved: true, prompt: edited } }
+      } catch {
+        return invalidation() ?? previewResult("unavailable", "PREVIEW_UNAVAILABLE: dialog is unavailable. Print the optimized prompt and wait for explicit confirmation.")
+      } finally {
+        signal?.removeEventListener("abort", cancel)
+        preview.cancelDialog = undefined
+      }
     }
   })
   pi.registerCommand("prompt-optimizer", { description:"Prompt Optimizer settings: auto, preview, off, or status", handler: async (args:string,ctx:RuntimeContext)=>{
@@ -250,7 +321,9 @@ function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | un
     if (!sessionTurns.has(sid)) sessionTurns.set(sid, 0)
     const command=String(args ?? "").trim().toLowerCase()
     if (command === "auto" || command === "preview" || command === "off") {
+      const previous = cfg(ctx).behavior
       sessionBehaviors.set(sid, command as Behavior)
+      if (previous !== command) clearPreview(sid)
       ctx.ui.notify(`Prompt Optimizer: ${command.toUpperCase()}`, "info")
       return
     }
@@ -262,23 +335,31 @@ function guidance(ctx: RuntimeContext, settings: OptimizerSettings): string | un
     ctx.ui.notify("Usage: /prompt-optimizer auto|preview|off|status", "warning")
   } })
   pi.on("before_agent_start", async (event, ctx: RuntimeContext) => {
-    const settings = cfg(ctx)
     const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
+    clearPreview(sid)
+    if (event.reason === "revive") return
+    const settings = cfg(ctx)
     boundSessions(sid)
+
     const userTurn = (sessionTurns.get(sid) ?? 0) + 1
     sessionTurns.set(sid, userTurn)
-    previewedTurns.delete(sid)
-    manualPreviewSessions.delete(sid)
     const manual = manualPrompts.delete(sid)
     if (!manual && (settings.behavior === "off" || (settings.scope === "first" && userTurn > 1))) return
-    const shaping = guidance(ctx, settings)
+    const experiment = !manual && settings.behavior === "auto"
+      ? selectExperiment?.(event)
+      : undefined
+    if (experiment === "auto-pass" && settings.qualityGate === "adaptive") return
+    const shaping = guidance(ctx, settings, experiment)
     if (!shaping) return
     const mode = settings.behavior === "preview" ? PREVIEW : AUTO
-    if (manual && settings.behavior === "preview") manualPreviewSessions.add(sid)
+    if (settings.behavior === "preview") previewTurns.set(sid, { used: false })
     const instructions = `${shaping}\n${mode}`
     return { systemPrompt: Array.isArray(event.systemPrompt)
       ? [...event.systemPrompt, instructions]
       : `${event.systemPrompt}\n\n${instructions}` }
+  })
+  pi.on("agent_end", async (_event, ctx) => {
+    clearPreview(String(ctx.sessionManager?.getSessionId?.() ?? "__default__"))
   })
 
   return {

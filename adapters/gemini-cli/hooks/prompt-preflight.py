@@ -185,10 +185,8 @@ def configured_model(cwd: Path) -> str | None:
 def exact_profile_for(model: str | None) -> str | None:
     if not model:
         return None
-    mid = model.lower().replace("_", "-")
+    mid = model.strip().lower().replace("_", "-")
     leaf = mid.rsplit("/", 1)[-1]
-    if leaf.endswith("-latest"):
-        leaf = leaf[:-7]
     profiles = {
         "gpt-6-astra": "astra",
         "astra": "astra",
@@ -258,8 +256,12 @@ def exact_profile_for(model: str | None) -> str | None:
         "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
         "grok-4.6": "grok-4.6"
     }
+    if mid != leaf and mid in profiles:
+        return profiles[mid]
     if leaf in profiles:
         return profiles[leaf]
+    if leaf.endswith("-latest"):
+        return profiles.get(leaf[:-7])
     return None
 
 

@@ -21,12 +21,21 @@ function modelCandidates(modelID: string): string[] {
   const leaf = normalized.split("/").at(-1) ?? normalized
   const candidates = [normalized, leaf]
   if (leaf.endsWith("-latest")) candidates.push(leaf.slice(0, -"-latest".length))
-  return [...new Set(candidates)]
+  return candidates.filter((candidate, index) => candidate && candidates.indexOf(candidate) === index)
 }
 
-function matchedModel(modelID: string): { profile: Profile; alias: string } | undefined {
+export function resolveOverrideProfile(override: SessionOverride): Profile | "generic" | undefined {
+  if (override.profile === "generic") return "generic"
+  return override.profile && override.profile !== "auto" ? override.profile : undefined
+}
+
+export function skipsUnsupportedModel(profile: Profile | undefined, overrideProfile: Profile | "generic" | undefined, settings: Settings): boolean {
+  return !profile && !overrideProfile && settings.unsupportedModel === "skip"
+}
+
+function matchedModel(modelID: string, aliases: Record<string, Profile>): { profile: Profile; alias: string } | undefined {
   for (const candidate of modelCandidates(modelID)) {
-    const profile = Object.hasOwn(EXACT_MODEL_ALIASES, candidate) ? EXACT_MODEL_ALIASES[candidate] : undefined
+    const profile = Object.hasOwn(aliases, candidate) ? aliases[candidate] : undefined
     if (profile) return { profile, alias: candidate }
   }
   return undefined
@@ -34,12 +43,12 @@ function matchedModel(modelID: string): { profile: Profile; alias: string } | un
 
 export function detectProfile(_providerID: string, modelID: string): Profile | undefined {
   // Only the model ID is authoritative. Provider names are not model aliases.
-  return matchedModel(modelID)?.profile
+  return matchedModel(modelID, EXACT_MODEL_ALIASES)?.profile
 }
 
-export function resolveModel(_providerID: string, modelID: string): ModelResolution {
+export function resolveModel(_providerID: string, modelID: string, aliases: Record<string, Profile> = EXACT_MODEL_ALIASES): ModelResolution {
   const normalizedModelID = normalizeModelID(modelID)
-  const exactMatch = matchedModel(modelID)
+  const exactMatch = matchedModel(modelID, aliases)
   if (exactMatch) {
     return {
       profile: exactMatch.profile,
@@ -221,12 +230,13 @@ const server = async (ctx: any, options?: Record<string, unknown>) => {
         providerID: String(input.model?.providerID ?? ""),
         modelID: String(input.model?.id ?? input.model?.modelID ?? ""),
       }
-      const resolution = override.profile && override.profile !== "auto" && override.profile !== "generic"
-        ? { profile: override.profile, confidence: "high" as const, source: "exact-id" as const, modelID: model.modelID }
+      const overrideProfile = resolveOverrideProfile(override)
+      const resolution = overrideProfile && overrideProfile !== "generic"
+        ? { profile: overrideProfile, confidence: "high" as const, source: "exact-id" as const, modelID: model.modelID }
         : resolveModel(model.providerID, model.modelID)
       const profile = resolution.profile
       const task = classifyTask(prompt)
-      const decision = !profile && effectiveSettings.unsupportedModel === "skip"
+      const decision = skipsUnsupportedModel(profile, overrideProfile, effectiveSettings)
         ? { action: "skip" as const, behavior: effectiveSettings.behavior, scope: effectiveSettings.scope, qualityGate: effectiveSettings.qualityGate, taskType: task.type, profile: "none" as const, profileConfidence: "low" as const, reason: "model is not in the registry" }
         : decide({
           settings: effectiveSettings,

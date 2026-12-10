@@ -85,10 +85,14 @@ def prepare_chat_request(
             "payload.mode must be OFF, AUTO, or PREVIEW; the real adapter refuses "
             "to send unshaped requests"
         )
+    request = payload.get("request")
+    if not isinstance(request, str) or not request.strip():
+        raise ValueError("payload.request must be a non-empty string")
     shaped = shape_system_prompt(
         mode,
         payload.get("model"),
         base_system=BASE_SYSTEM_PROMPT,
+        prompt=request,
         runtime=runtime,
         node=node,
     )
@@ -153,11 +157,15 @@ def run_self_check(
     }
     checks = {
         "off_has_no_optimizer_context": systems["OFF"] is None,
+        "off_adds_no_system_bytes": shaped["OFF"]["optimizerAddedBytes"] == 0,
         "auto_adds_optimizer_context": systems["AUTO"] is not None
         and shaped["AUTO"]["applied"],
         "preview_adds_optimizer_context": systems["PREVIEW"] is not None
         and shaped["PREVIEW"]["applied"],
         "preview_guidance_differs_from_auto": systems["PREVIEW"] != systems["AUTO"],
+        "system_message_is_string": all(
+            isinstance(system, str) for system in systems.values() if system is not None
+        ),
         "original_request_unchanged": all(
             request["messages"][-1] == {"role": "user", "content": SELF_CHECK_REQUEST}
             for request in requests.values()
@@ -175,6 +183,8 @@ def run_self_check(
         "modes": {
             mode: {
                 "applied": shaped[mode]["applied"],
+                "systemPromptBytes": shaped[mode]["systemPromptBytes"],
+                "optimizerAddedBytes": shaped[mode]["optimizerAddedBytes"],
                 "systemPromptSha256": hashlib.sha256(
                     (systems[mode] or "").encode("utf-8")
                 ).hexdigest(),
@@ -247,6 +257,8 @@ def main() -> int:
                     "shaping": {
                         "applied": shaped["applied"],
                         "runtimeSha256": shaped["runtimeSha256"],
+                        "systemPromptBytes": shaped["systemPromptBytes"],
+                        "optimizerAddedBytes": shaped["optimizerAddedBytes"],
                     },
                 },
                 ensure_ascii=False,

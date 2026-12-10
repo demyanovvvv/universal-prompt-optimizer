@@ -14,23 +14,13 @@ export function qualityGateFromEnvironment(value: unknown): QualityGate | undefi
   return normalizeQualityGate(value)
 }
 
-export function readJson(path: string): JsonObject | undefined {
+function readConfigFile(path: string): JsonObject | null | undefined {
   if (!existsSync(path)) return undefined
   try {
-    const value = JSON.parse(readFileSync(path, "utf8"))
-    return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : undefined
+    const value: unknown = JSON.parse(readFileSync(path, "utf8"))
+    return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : null
   } catch {
-    return undefined
-  }
-}
-
-export function hasInvalidJson(path: string): boolean {
-  if (!existsSync(path)) return false
-  try {
-    const value = JSON.parse(readFileSync(path, "utf8"))
-    return !value || typeof value !== "object" || Array.isArray(value)
-  } catch {
-    return true
+    return null
   }
 }
 
@@ -66,17 +56,26 @@ export function resolveSettings(
   options: PluginOptions | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedSettings {
-  const sharedGlobal = join(homedir(), ".config", "prompt-optimizer", "config.json")
-  const globalConfig = join(homedir(), ".config", "opencode", "prompt-optimizer.json")
-  const sharedProject = join(projectRoot, ".prompt-optimizer.json")
-  const projectConfig = join(projectRoot, ".opencode", "prompt-optimizer.json")
-  const paths = [sharedGlobal, globalConfig, sharedProject, projectConfig]
-  let invalidConfig = paths.some(path => hasInvalidJson(path) || hasInvalidManagedFields(readJson(path)))
-  const values = paths
-    .map(path => ({ path, value: readJson(path) }))
-    .filter((item): item is { path: string; value: JsonObject } => item.value !== undefined)
-  const merged = Object.assign({}, ...values.map(item => item.value), options ?? {})
-  if (options && hasInvalidManagedFields(options)) invalidConfig = true
+  const paths = configPaths(projectRoot)
+  const [, , sharedProject, projectConfig] = paths
+  const merged: JsonObject = {}
+  let invalidConfig = false
+  let highestFileSource: ConfigSource = "default"
+  for (const path of paths) {
+    const value = readConfigFile(path)
+    if (value === undefined) continue
+    if (value === null) {
+      invalidConfig = true
+      continue
+    }
+    if (hasInvalidManagedFields(value)) invalidConfig = true
+    Object.assign(merged, value)
+    highestFileSource = path === sharedProject || path === projectConfig ? "project" : "global"
+  }
+  if (options) {
+    if (hasInvalidManagedFields(options)) invalidConfig = true
+    Object.assign(merged, options)
+  }
   const legacy = merged.mode === "first" || merged.mode === "all" || merged.mode === "off" ? merged.mode : undefined
   const behaviorEnv = env.PROMPT_OPTIMIZER_BEHAVIOR
   const scopeEnv = env.PROMPT_OPTIMIZER_SCOPE
@@ -88,7 +87,6 @@ export function resolveSettings(
     || (qualityEnv !== undefined && qualityGateFromEnvironment(qualityEnv) === undefined)
     || (unsupportedEnv !== undefined && !validUnsupportedModel(unsupportedEnv))
   ) invalidConfig = true
-  const highestFileSource: ConfigSource = values.some(item => item.path === projectConfig || item.path === sharedProject) ? "project" : values.some(item => item.path === globalConfig || item.path === sharedGlobal) ? "global" : "default"
   const optionsSource: ConfigSource = options && Object.keys(options).length ? "environment" : highestFileSource
   const behaviorResult = behaviorEnv !== undefined
     ? applyValue(behaviorEnv, DEFAULT_SETTINGS.behavior, "environment", validBehavior)

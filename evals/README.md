@@ -148,9 +148,15 @@ each call it applies the same production OMP shaping that a host would inject:
 the compiled OMP runtime from `tsconfig.test.json` is driven offline with an
 isolated mock host context, the mode is selected through the runtime's own
 `/prompt-optimizer` command, and only the system message differs by mode. The
-fixture request remains the user message, unchanged. A missing compiled runtime
-or Node.js is a hard error, never a silent unshaped fallback. Compile the runtime
-before a real run:
+fixture request is carried verbatim into the hook's `prompt` field and remains
+the user message, unchanged. The bridge fixture models the OMP v18.18.9
+`before_agent_start` event: `reason` (`prompt` or `revive`), `prompt`, optional
+image presence for synthetic events, and `systemPrompt` as either a single
+string (Pi-style host) or an array of native system sections (OMP). The OMP
+runtime skips shaping on `revive`. Hook reports contain only the prompt length
+and SHA-256, never its text. A missing compiled runtime or Node.js is a hard
+error, never a silent unshaped fallback. Compile the
+runtime before a real run:
 
 ```bash
 npx tsc -p tsconfig.test.json
@@ -162,15 +168,19 @@ echo '{"id":"one","model":"gpt-6-sol","request":"Keep this exact request","mode"
   | python -B evals/openai_cli.py --prepare-only
 # Verify OFF/AUTO/PREVIEW shaping and unchanged requests locally
 python -B evals/openai_cli.py --self-check
-# Measure injected OMP system-prompt size for pinned PASS and FULL
+# Measure injected OMP system-prompt size for OFF and pinned PASS/LIGHT/FULL
 python -B evals/openai_cli.py --compare-quality-gates gpt-6.2-sol
 ```
 
 The comparison uses a supported model ID and the same compiled OMP runtime in
-AUTO with each pinned gate. It reports character counts, UTF-8 byte counts,
-the FULL-minus-PASS delta in bytes, and hashes instead of system-prompt text.
-The OMP hook does not receive the user's request, so this comparison cannot
-measure prompt rewriting, answer quality, model tokens, or model latency.
+AUTO with each pinned gate. OFF must add zero UTF-8 bytes, and PASS, LIGHT, and
+FULL must be applied. It reports character counts, UTF-8 byte counts against the
+same baseline system prompt, the FULL-minus-PASS delta in bytes, and hashes
+instead of system-prompt text. Native system sections are exercised through the
+offline bridge fixture and its tests; the HTTP adapter still sends one string
+system message, matching the chat-completions contract. The comparison feeds the
+fixture request into the hook but does not model host prompt rewriting, so it
+cannot measure answer quality, model tokens, or model latency.
 
 Offline shaping writes no host settings, makes no extra LLM request, and does not
 persist the fixture request. Each measured response trace records `request_shape`
@@ -207,6 +217,18 @@ Regenerate the baseline only for intentional changes:
 ```bash
 npm run update:evals:baseline
 ```
+
+## Task outcome fixtures
+
+Run `python -B -m evals.task_outcomes` to replay trusted synthetic observations.
+Each case defines acceptance criteria for the observed artifact, changed files,
+required command exit codes, output format, or PREVIEW event order. JSON format
+checks parse the observed output text. Cancellation fixtures reject mutation
+events both before and after cancellation. Fixtures cover passing outcomes,
+failures with specific reason codes, and unavailable evidence. This replay
+runs without a provider, using pre-recorded synthetic artifacts, command exit
+codes, and events. To measure agent quality,
+collect the same signals from actual runs in OMP.
 
 ## Executable decision contracts
 

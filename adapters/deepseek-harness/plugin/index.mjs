@@ -100,24 +100,29 @@ function loadRegistry() {
   return registryState
 }
 
-// Exact alias matching only: lowercase, underscores to hyphens, last path segment,
-// and the supported `-latest` fallback. No fuzzy, family or near-version matching.
+// Exact alias matching only: trim, lowercase, underscores to hyphens, then the
+// qualified id, its last path segment, and the supported `-latest` fallback.
 function normalizeModelID(value) {
   if (typeof value !== "string") return ""
-  const trimmed = value.trim().toLowerCase().replace(/_/g, "-")
-  if (!trimmed) return ""
-  const segments = trimmed.split("/")
-  return segments[segments.length - 1]
+  return value.trim().toLowerCase().replace(/_/g, "-")
+}
+
+function modelIDCandidates(model) {
+  const normalized = normalizeModelID(model)
+  if (!normalized) return []
+  const leaf = normalized.split("/").at(-1) ?? normalized
+  const candidates = normalized === leaf ? [normalized] : [normalized, leaf]
+  if (leaf.endsWith("-latest")) candidates.push(leaf.slice(0, -"-latest".length))
+  return [...new Set(candidates.filter(Boolean))]
 }
 
 function resolveProfile(model) {
   const state = loadRegistry()
   if (state === null) return undefined
-  const id = normalizeModelID(model)
-  if (!id) return undefined
-  const direct = state.aliases.get(id)
-  if (direct !== undefined) return direct
-  if (id.endsWith("-latest")) return state.aliases.get(id.slice(0, -"-latest".length))
+  for (const candidate of modelIDCandidates(model)) {
+    const profile = state.aliases.get(candidate)
+    if (profile !== undefined) return profile
+  }
   return undefined
 }
 

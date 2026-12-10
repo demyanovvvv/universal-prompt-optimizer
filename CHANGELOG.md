@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added opt-in OMP experiments for zero-addition AUTO PASS on precisely scoped read-only requests, shorter LIGHT and FULL guidance, and shared guidance across recognized models.
+- Added offline task-outcome fixtures and OMP hook coverage for prompt delivery, native system sections, and system prompt size.
+- Aligned model resolution across native adapters so exact IDs and aliases take priority over shortened fallbacks.
+- OpenCode reads each configuration layer once per settings resolution.
+- OMP and Pi reject stale PREVIEW dialog results after a turn or mode change, cancellation, or session shutdown. OMP session revival no longer consumes first-turn shaping.
+
 ## 5.20 — 2026-11-29
 Release summary: v5.20 expands exact routing for recent GPT-6 and Gemini models, clarifies local-only prompt shaping and host approval boundaries, and refreshes installation and adapter documentation.
 
