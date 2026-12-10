@@ -56,7 +56,7 @@
       "sessionState": "process-local",
       "persistence": "none",
       "telemetry": "none",
-      "mechanism": "Native OMP extension using before_agent_start with ctx.model, a preview tool, and manual slash commands",
+      "mechanism": "OMP plugin or standalone extension using before_agent_start with ctx.model, a preview tool, and manual slash commands",
       "knownLimitations": [
         "PREVIEW is advisory rather than a host-enforced execution barrier.",
         "Non-interactive sessions require explicit confirmation instead of an interactive editor."

@@ -10,34 +10,33 @@ The result remains subject to the host's permissions and approval behavior.
 ## 1. Install and start
 
 Download the current [release](https://github.com/demyanovvvv/universal-prompt-optimizer/releases/latest)
-and extract it. Python 3.10+ is required. Run commands from that release folder.
+and extract it. Run commands from that release folder. The multi-agent installer requires Python 3.10+.
 
 ```bash
 ./install.sh
 ```
 
 Choose your agents, project/global scope, and automatic/native integration.
-Keep AUTO and Adaptive for everyday use. On Windows PowerShell:
-
-```powershell
-py -3 install.py --agents omp --auto
-```
+Keep AUTO and Adaptive for everyday use.
 
 Python asks for scope and the project path in an interactive terminal. The full
 settings wizard is available through Git Bash. Project scope affects the selected
 project; global scope affects the current user. Restart your agent after installing.
 
-For an unattended OMP installation, specify the target explicitly:
+To register OMP's user-wide plugin, run
+`omp plugin link ./adapters/omp` from the release
+folder and restart OMP. Verify with `omp plugin list`. OMP does not support
+project-scoped local links; use the standalone extension installer for a
+project-only deployment:
 
 ```bash
 python install.py --agents omp --auto --scope project --project /path/to/project --yes
 ```
 
-Replace the path; use `py -3` instead of `python` on Windows. Use `--scope global`
-for the current user. See [installation options](README.md#installation) for
-multi-agent installation and dry-run commands.
+Replace the path and use `py -3` instead of `python` on Windows. See
+[installation options](README.md#installation) for multi-agent installation and dry-run commands.
 
-In OMP, `/prompt-optimizer status` inspects the extension and `/prompt-optimizer auto|preview|off` changes session-only behavior. See the [OMP guide](adapters/omp/README.md) for loading paths and PREVIEW limitations. To install OpenCode instead, use `--agents opencode`.
+In OMP, `/prompt-optimizer status` shows the active settings and `/prompt-optimizer auto|preview|off` changes session-only behavior. See the [OMP guide](adapters/omp/README.md) for migration, removal, and PREVIEW limitations. To install OpenCode, use `--agents opencode`.
 
 For DeepSeek Harness (`dsh`), install and start from the selected project:
 

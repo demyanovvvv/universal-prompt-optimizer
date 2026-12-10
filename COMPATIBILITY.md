@@ -7,7 +7,7 @@ For practical setup and task examples, see [Usage](USAGE.md) or
 |---|---:|---:|---:|---:|---:|---|
 | OpenCode | Yes | **Yes** | **Native** | **Advisory native question-tool flow** | **Yes** | v1 chat/system-transform plugin + native TUI plugin + Ctrl+P palette menu |
 | Pi | Yes | **Yes** (`ctx.model`) | **Native** | **Native confirm/editor tool** | **Yes** | Pi extension |
-| OMP | Yes | **Yes** (`ctx.model`) | **Native** | **Native confirm/editor tool; advisory** | **Yes** | [Oh My Pi extension](adapters/omp/README.md), OMP Zod schemas |
+| OMP | Yes | **Yes** (`ctx.model`) | **Native** | **Native confirm/editor tool; advisory** | **Yes** | [Oh My Pi managed plugin or standalone project extension](adapters/omp/README.md), OMP Zod schemas |
 | DeepSeek Harness | Yes | **Yes** (`modelSelection.model`) | **Native** | **Textual; advisory** | **Yes** | [Cordis section provider](adapters/deepseek-harness/README.md), registered Desktop bundle / project CLI overlay |
 | Cursor | Yes | **Yes** (`model`/`model_id` hook payload) | Yes | Ask Question / fallback | Yes | beforeSubmitPrompt state bridge + always rule |
 | Gemini CLI | Yes | **Exact after BeforeModel observation; explicit configured model before first call when visible** | Yes | **ask_user** / fallback | Yes | BeforeAgent + observation-only BeforeModel hook + GEMINI.md |

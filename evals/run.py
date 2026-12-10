@@ -11,14 +11,15 @@ results beside this static result.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
 
 try:
+    from evals.cases_loader import digest_cases
     from evals.report_schema import validate_report
 except ModuleNotFoundError:  # supports the documented `python evals/run.py` form
+    from cases_loader import digest_cases
     from report_schema import validate_report
 
 
@@ -74,7 +75,7 @@ def run(path: Path = CASES, strict_coverage: bool = False) -> dict:
     contract_field_counts = {field: 0 for field in contract_fields}
     contract_value_counts = {field: {} for field in contract_fields}
     try:
-        input_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        input_digest = digest_cases(path.read_bytes())
     except OSError:
         input_digest = None
     report_metadata = {

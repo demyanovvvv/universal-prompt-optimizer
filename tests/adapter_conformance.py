@@ -98,6 +98,29 @@ def check() -> list[str]:
         if item.get("hostEnforcedApproval") and item.get("previewEnforcement") != "host-enforced":
             errors.append(f"{adapter_id}: hostEnforcedApproval requires previewEnforcement=host-enforced")
 
+    package_path = ROOT / "adapters/omp/package.json"
+    try:
+        package = json.loads(package_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        errors.append(f"OMP plugin package manifest is invalid: {exc}")
+        package = {}
+    if not isinstance(package, dict):
+        errors.append("OMP plugin package manifest must be a JSON object")
+        package = {}
+    release_package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    omp = package.get("omp")
+    entries = omp.get("extensions") if isinstance(omp, dict) else None
+    if package.get("name") != "universal-prompt-optimizer":
+        errors.append("OMP package name must remain universal-prompt-optimizer")
+    if package.get("version") != release_package.get("version"):
+        errors.append("OMP package version must match the release package version")
+    if not isinstance(omp, dict) or not isinstance(omp.get("description"), str) or not omp["description"].strip():
+        errors.append("OMP package must declare a listing description")
+    if entries != ["./extensions/prompt-optimizer/index.ts"]:
+        errors.append("OMP package must declare its single local extension entry point")
+    elif not (package_path.parent / entries[0]).is_file():
+        errors.append("OMP package extension entry point is missing")
+
     documented = _compatibility_names()
     matrix_names = {item.get("name") for item in adapters}
     if documented and matrix_names != documented:

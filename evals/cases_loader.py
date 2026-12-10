@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
+
+
+def digest_cases(raw: bytes) -> str:
+    """Hash JSONL bytes exactly as stored in the fixture repository."""
+    return hashlib.sha256(raw).hexdigest()
 
 
 def load_cases(path: Path) -> list[dict[str, Any]]:

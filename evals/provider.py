@@ -7,7 +7,6 @@ credentials, performs network requests, or pretends to evaluate a provider.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import subprocess
@@ -20,11 +19,11 @@ from typing import Any
 
 try:
     from evals.provider_protocol import call_cli_provider
-    from evals.cases_loader import load_cases, select_cases
+    from evals.cases_loader import digest_cases, load_cases, select_cases
     from evals.case_runner import validate_cases
 except ModuleNotFoundError:
     from provider_protocol import call_cli_provider
-    from cases_loader import load_cases, select_cases
+    from cases_loader import digest_cases, load_cases, select_cases
     from case_runner import validate_cases
 
 try:
@@ -254,7 +253,7 @@ def run_provider_cases(
     if input_path is not None:
         report["input"] = {
             "format": "jsonl",
-            "sha256": hashlib.sha256(input_path.read_bytes()).hexdigest(),
+            "sha256": digest_cases(input_path.read_bytes()),
         }
     report_errors = validate_report(report, "provider")
     if report_errors:
@@ -373,7 +372,7 @@ def main() -> int:
                 "selection": {"requested": args.selected_cases or [], "selected": 0},
                 "input": {
                     "format": "jsonl",
-                    "sha256": hashlib.sha256(raw_input).hexdigest() if "raw_input" in locals() else None,
+                    "sha256": digest_cases(raw_input) if "raw_input" in locals() else None,
                 },
                 "passed": False,
             }
@@ -389,7 +388,7 @@ def main() -> int:
                 "selection": {"requested": args.selected_cases or [], "selected": 0},
                 "input": {
                     "format": "jsonl",
-                    "sha256": hashlib.sha256(raw_input).hexdigest() if "raw_input" in locals() else None,
+                    "sha256": digest_cases(raw_input) if "raw_input" in locals() else None,
                 },
                 "passed": False,
             }

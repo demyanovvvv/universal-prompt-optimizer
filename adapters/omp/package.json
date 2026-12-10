@@ -1,0 +1,10 @@
+{
+  "name": "universal-prompt-optimizer",
+  "version": "5.20.0",
+  "private": true,
+  "description": "Local, model-aware prompt shaping for coding agents.",
+  "omp": {
+    "description": "Local, model-aware prompt shaping for coding agents.",
+    "extensions": ["./extensions/prompt-optimizer/index.ts"]
+  }
+}

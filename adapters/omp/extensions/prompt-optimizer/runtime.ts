@@ -1,5 +1,5 @@
 // Shared runtime mirrored from the Pi adapter; keep behavior changes synchronized.
-import { readFileSync, statSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { resolvePiProfile, type Profile } from "./model-registry"
@@ -120,60 +120,33 @@ function hintFor(model: RuntimeContext["model"]): string | undefined {
   return profile ? hints[profile] : undefined
 }
 
-type ConfigFileSnapshot = { mtimeNs: bigint; ctimeNs: bigint; size: bigint; ino: bigint; data: Record<string, unknown>; invalid: boolean }
 type ConfigSnapshot = { data: Record<string, unknown>; invalid: boolean }
 
-const CONFIG_CACHE_LIMIT = 64
-
-function readConfig(paths: string[], cache: Map<string, ConfigFileSnapshot>): ConfigSnapshot {
+function readConfig(paths: string[]): ConfigSnapshot {
   let data: Record<string, unknown> = {}
   let invalid = false
   for (const path of paths) {
-    let stat: { mtimeNs: bigint; ctimeNs: bigint; size: bigint; ino: bigint } | undefined
+    let fileData: Record<string, unknown> = {}
+    let fileInvalid = false
     try {
-      stat = statSync(path, { bigint: true })
+      const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        fileInvalid = true
+      } else {
+        const value = parsed as Record<string, unknown>
+        fileInvalid = ("behavior" in value && (typeof value.behavior !== "string" || !["auto", "preview", "off"].includes(value.behavior)))
+          || ("schemaVersion" in value && (typeof value.schemaVersion !== "number" || value.schemaVersion !== 1))
+          || ("scope" in value && (typeof value.scope !== "string" || !["first", "all"].includes(value.scope)))
+          || ("qualityGate" in value && normalizeQualityGate(value.qualityGate) === undefined)
+          || ("unsupportedModel" in value && (typeof value.unsupportedModel !== "string" || !["skip", "generic"].includes(value.unsupportedModel)))
+        if (!fileInvalid) fileData = value
+      }
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code === "ENOENT" || code === "ENOTDIR") {
-        cache.delete(path)
-        continue
-      }
-      cache.delete(path)
-      invalid = true
-      continue
+      fileInvalid = code !== "ENOENT" && code !== "ENOTDIR"
     }
-    try {
-      let snapshot = cache.get(path)
-      if (!snapshot || snapshot.mtimeNs !== stat.mtimeNs || snapshot.ctimeNs !== stat.ctimeNs
-        || snapshot.size !== stat.size || snapshot.ino !== stat.ino) {
-        let fileData: Record<string, unknown> = {}
-        let fileInvalid = false
-        try {
-          const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            fileInvalid = true
-          } else {
-            const value = parsed as Record<string, unknown>
-            fileInvalid = ("behavior" in value && (typeof value.behavior !== "string" || !["auto", "preview", "off"].includes(value.behavior)))
-              || ("schemaVersion" in value && (typeof value.schemaVersion !== "number" || value.schemaVersion !== 1))
-              || ("scope" in value && (typeof value.scope !== "string" || !["first", "all"].includes(value.scope)))
-              || ("qualityGate" in value && normalizeQualityGate(value.qualityGate) === undefined)
-              || ("unsupportedModel" in value && (typeof value.unsupportedModel !== "string" || !["skip", "generic"].includes(value.unsupportedModel)))
-            if (!fileInvalid) fileData = value
-          }
-        } catch {
-          fileInvalid = true
-        }
-        snapshot = { mtimeNs: stat.mtimeNs, ctimeNs: stat.ctimeNs, size: stat.size, ino: stat.ino, data: fileData, invalid: fileInvalid }
-        cache.set(path, snapshot)
-        if (cache.size > CONFIG_CACHE_LIMIT) cache.delete(cache.keys().next().value as string)
-      }
-      data = { ...data, ...snapshot.data }
-      invalid ||= snapshot.invalid
-    } catch {
-      cache.delete(path)
-      invalid = true
-    }
+    data = { ...data, ...fileData }
+    invalid ||= fileInvalid
   }
   return { data, invalid }
 }
@@ -188,7 +161,6 @@ const sessionTurns = new Map<string, number>()
 const manualPrompts = new Set<string>()
 const previewTurns = new Map<string, PreviewTurn>()
 
-const configCache = new Map<string, ConfigFileSnapshot>()
 
 function boundSessions(sid: string): void {
   if (!sessionTurns.has(sid) && sessionTurns.size >= 200) {
@@ -217,7 +189,7 @@ function previewResult(status: PreviewFailure, text: string): RuntimeResult {
 function cfg(ctx: RuntimeContext): OptimizerSettings {
   const sid = String(ctx.sessionManager?.getSessionId?.() ?? "__default__")
   const paths = [join(homedir(), ".config", "prompt-optimizer", "config.json"), join(ctx.cwd, ".prompt-optimizer.json")]
-  const { data, invalid: invalidConfig } = readConfig(paths, configCache)
+  const { data, invalid: invalidConfig } = readConfig(paths)
   return {
     invalid: invalidConfig,
     behavior: invalidConfig ? "off" : sessionBehaviors.get(sid) ?? (["auto", "preview", "off"].includes(String(data.behavior)) ? data.behavior as Behavior : "auto"),

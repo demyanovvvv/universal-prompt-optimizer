@@ -39,7 +39,7 @@ OMP (Oh My Pi), OpenCode, Pi, DeepSeek Harness, Gemini CLI, Cursor, Claude Code,
 GitHub Copilot CLI, and Windsurf. Native model visibility and PREVIEW capabilities vary by adapter;
 see the [compatibility matrix](COMPATIBILITY.md).
 
-For OMP installation, commands, and approval limitations, see the [OMP adapter guide](adapters/omp/README.md). OMP has its own native extension; the Pi package is not interchangeable with OMP.
+See the [OMP adapter guide](adapters/omp/README.md) for package installation, commands, and approval limitations.
 
 For DeepSeek Harness, `--scope global --agents deepseek-harness --auto` (alias `dsh`) installs and registers a native Desktop plugin with an icon and English/Russian display text. In the Components list it uses the short ID `prompt-optimizer`; the installed package and profile dependency remain `universal-prompt-optimizer`. Project-scope CLI launches retain the explicit `.dsh/prompt-optimizer.patch.yml` overlay. Uninstall removes only Harness entries recorded as installer-owned. See the [DeepSeek Harness guide](adapters/deepseek-harness/README.md).
 
@@ -64,10 +64,7 @@ chmod +x install.sh verify.sh
 ./verify.sh --ru      # optional package self-check
 ```
 
-On Windows PowerShell, run `py -3 install.py --agents omp --auto` from the
-release folder. Choose project or global scope, then restart OMP. In the Bash
-wizard, choose `omp` and enable native integration. Other agents can be selected
-the same way.
+For OMP's user-wide plugin, run `omp plugin link ./adapters/omp` from the release folder and restart OMP. Verify with `omp plugin list`. It appears as `universal-prompt-optimizer`. The [OMP guide](adapters/omp/README.md) covers project-only installation and migration from the standalone extension.
 
 ### First task
 
@@ -216,6 +213,7 @@ No second “prompt rewriting model” call is required.
 | Preview / dry-run | `./install.sh --agents all --dry-run --yes` | `py -3 install.py --agents all --dry-run --yes` | Shows planned changes without writing |
 | Uninstall | `bash ./uninstall.sh` | `py -3 uninstall.py` | Choose local/global; removes package files, backups, state and managed blocks |
 | Verification | `./verify.sh` | `py -3 tools/selfcheck.py` | Full project self-check; see checks below |
+| OMP plugin (user-wide) | `omp plugin link ./adapters/omp` | `omp plugin link ./adapters/omp` | Keep the linked release folder in place |
 
 Python 3.10 or newer is required. On Linux and macOS, the shell launcher is
 the recommended interactive entry point; on Windows, Python installation and

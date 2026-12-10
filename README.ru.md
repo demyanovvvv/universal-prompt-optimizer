@@ -39,7 +39,7 @@
 
 | Агент | Интеграция | Точная маршрутизация модели | AUTO | PREVIEW | OFF |
 |---|---|---:|---:|---:|---:|
-| OMP (Oh My Pi) | native extension | Да | Native | Native confirm/editor, advisory | Да |
+| OMP (Oh My Pi) | нативный плагин или расширение проекта | Да | Native | Native confirm/editor, advisory | Да |
 | OpenCode | native server plugin + TUI | Да | Native | Advisory | Да |
 | Pi | native extension | Да | Native | Native | Да |
 | DeepSeek Harness | native Desktop bundle / CLI `--patch` | Да, `modelSelection.model` | Native | Текстовый preview, advisory | Да |
@@ -50,7 +50,7 @@
 | OpenAI Codex | `AGENTS.md` | Best effort | Да | Fallback | Да |
 | Windsurf | rules | Best effort | Да | Fallback | Да |
 
-Установка, команды и ограничения подтверждения описаны в [руководстве OMP](adapters/omp/README.md). OMP использует отдельное расширение, а не пакет Pi.
+Установка пакета, команды и ограничения подтверждения описаны в [руководстве OMP](adapters/omp/README.md).
 
 Для DeepSeek Harness `--scope global --agents deepseek-harness --auto` (алиас `dsh`) устанавливает и регистрирует нативный Desktop-плагин с иконкой и русским/английским описанием по языку интерфейса. В списке компонентов используется короткий ID `prompt-optimizer`; имя пакета и зависимости профиля остаётся `universal-prompt-optimizer`. После установки откройте **Плагины**; проектная CLI-установка сохраняет явный overlay `.dsh/prompt-optimizer.patch.yml`. Деинсталлятор удаляет только записи Harness, принадлежащие по данным инвентаря установщику. См. [руководство Harness](adapters/deepseek-harness/README.md).
 
@@ -84,16 +84,12 @@ OpenCode устанавливает только эти три универса�
 
 ## Быстрый старт
 
-В Bash запустите `./install.sh --ru`: выберите `omp`, область установки и
-автоматическую/native-интеграцию. Другие агенты устанавливаются так же.
-В Windows PowerShell из папки релиза выполните:
+Для регистрации плагина OMP на текущего пользователя выполните из папки релиза
+`omp plugin link ./adapters/omp` и перезапустите OMP.
+Проверьте `omp plugin list`: пакет отображается как `universal-prompt-optimizer`.
+Проектная установка и переход с расширения описаны в [руководстве OMP](adapters/omp/README.md).
 
-```powershell
-py -3 install.py --agents omp --auto --lang ru
-```
-
-Выберите проектную или глобальную установку и перезапустите OMP. При включённой
-автоматической интеграции отправьте обычный запрос:
+При включённой автоматической интеграции отправьте обычный запрос:
 
 ```text
 Исправь падающий тест входа. Сохрани публичный API и запусти нужные тесты.
@@ -118,7 +114,7 @@ py -3 install.py --agents omp --auto --lang ru
 | Установка на русском | `./install.sh --ru` | `py -3 install.ru.py --agents all --auto` | Тот же API и те же адаптеры |
 | Автоматическая установка | `./install.sh --scope project --agents all --auto --yes` | `py -3 install.py --scope project --agents all --auto --yes` | Для CI и скриптов |
 | Предпросмотр / dry-run | `./install.sh --agents all --dry-run --yes` | `py -3 install.py --agents all --dry-run --yes` | Файлы не изменяются |
-| Удаление | `bash ./uninstall.sh --ru` | `py -3 uninstall.py --lang ru` | Выбор локально/глобально; полная очистка выбранной установки |
+| Плагин OMP (для пользователя) | `omp plugin link ./adapters/omp` | `omp plugin link ./adapters/omp` | Папку релиза нужно сохранить |
 | Проверка | `./verify.sh` | `py -3 tools/selfcheck.py` | Полная самостоятельная проверка проекта |
 
 Инсталлер и деинсталлер в терминале предлагают локальную или глобальную область,

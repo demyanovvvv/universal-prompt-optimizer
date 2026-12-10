@@ -25,6 +25,7 @@ class OmpInstallerTests(unittest.TestCase):
                 install(root, {"omp"}, True, "auto", "all", "skip", "adaptive", False, False, sys.executable)
                 extension = root / relative / "prompt-optimizer/index.ts"
                 self.assertTrue(extension.is_file())
+                self.assertFalse(extension.with_name("package.json").exists())
                 self.assertEqual(installer.doctor(root, scope), 0)
                 install(root, {"omp"}, True, "auto", "all", "skip", "adaptive", False, False, sys.executable)
                 self.assertFalse(list(root.rglob("*.prompt-optimizer.bak")))

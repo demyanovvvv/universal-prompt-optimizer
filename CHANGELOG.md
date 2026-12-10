@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Register Prompt Optimizer in the OMP plugin manager with `omp plugin link ./adapters/omp`. The Python installer continues to support project and global standalone extensions.
 - Added opt-in OMP experiments for zero-addition AUTO PASS on precisely scoped read-only requests, shorter LIGHT and FULL guidance, and shared guidance across recognized models.
 - Added offline task-outcome fixtures and OMP hook coverage for prompt delivery, native system sections, and system prompt size.
 - Aligned model resolution across native adapters so exact IDs and aliases take priority over shortened fallbacks.

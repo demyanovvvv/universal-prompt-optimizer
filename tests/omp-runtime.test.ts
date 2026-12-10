@@ -268,17 +268,35 @@ test("OMP adaptive and pinned gates preserve the canonical PASS/LIGHT/FULL contr
   assert.match(adaptive.systemPrompt, /FULL only for genuinely complex/)
   assert.match(adaptive.systemPrompt, /If FULL is selected, use only task-relevant context and details that change execution/)
 
-  writeFileSync(join(h.root, ".prompt-optimizer.json"), JSON.stringify({ qualityGate: "pass" }))
+  const passConfig = JSON.stringify({ qualityGate: "pass" })
+  const fullConfig = JSON.stringify({ qualityGate: "full" })
+  assert.equal(Buffer.byteLength(passConfig), Buffer.byteLength(fullConfig))
+  writeFileSync(join(h.root, ".prompt-optimizer.json"), passConfig)
   const pinnedPass = await h.start()
   assert.ok(pinnedPass)
   assert.match(pinnedPass.systemPrompt, /Selected quality gate: PASS\. Keep a precise request unchanged/)
-
-  writeFileSync(join(h.root, ".prompt-optimizer.json"), JSON.stringify({ qualityGate: "full" }))
+  writeFileSync(join(h.root, ".prompt-optimizer.json"), fullConfig)
   const full = await h.start()
   assert.ok(full)
   assert.match(full.systemPrompt, /Selected quality gate: FULL/)
   assert.match(full.systemPrompt, /For coding, use relevant repository state, affected interfaces, root-cause evidence, and validation/)
   assert.match(full.systemPrompt, /Do not fill template fields mechanically/)
+})
+
+test("OMP rereads config when content changes but stat metadata is unchanged", async t => {
+  const h = harness(t, { qualityGate: "pass" })
+  const configPath = join(h.root, ".prompt-optimizer.json")
+  const initial = await h.start()
+  assert.ok(initial)
+  const fs = require("node:fs")
+  const cachedStat = fs.statSync(configPath, { bigint: true })
+  const realStatSync = fs.statSync.bind(fs)
+  t.mock.method(fs, "statSync", (...args: any[]) => String(args[0]) === configPath ? cachedStat : realStatSync(...args))
+
+  writeFileSync(configPath, JSON.stringify({ qualityGate: "full" }))
+  const updated = await h.start()
+  assert.ok(updated)
+  assert.match(updated.systemPrompt, /Selected quality gate: FULL/)
 })
 
 test("OMP PREVIEW retains its quality gate and keeps precise PASS requests unchanged", async t => {

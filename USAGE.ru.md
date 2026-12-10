@@ -15,34 +15,32 @@
 ## 1. Установка и запуск
 
 Скачайте текущий [релиз](https://github.com/demyanovvvv/universal-prompt-optimizer/releases/latest)
-и распакуйте его. Требуется Python 3.10+. Выполняйте команды из папки релиза.
+и распакуйте его. Выполняйте команды из папки релиза. Установщику для нескольких агентов нужен Python 3.10+.
 
 ```bash
 ./install.sh --ru
 ```
 
-Выберите агентов, проектную/глобальную область и автоматическую/native-интеграцию.
-Для обычной работы оставьте AUTO и Adaptive. В Windows PowerShell:
-
-```powershell
-py -3 install.py --agents omp --auto --lang ru
-```
+Выберите агентов, проектную или глобальную область и нативную интеграцию.
+Для обычной работы оставьте AUTO и Adaptive.
 
 В интерактивном терминале Python предложит область установки и путь проекта.
 Полный мастер настроек доступен через Git Bash. Проектная установка действует
 в выбранном проекте, глобальная — для текущего пользователя. Перезапустите агент.
 
-Для установки OMP без вопросов явно укажите цель:
+Для установки пользовательского плагина OMP выполните из папки релиза
+`omp plugin link ./adapters/omp` и перезапустите OMP.
+Проверьте регистрацию командой `omp plugin list`. Проектные local links OMP
+не поддерживает; для установки в проект используйте standalone extension:
 
 ```bash
 python install.py --agents omp --auto --scope project --project /path/to/project --yes
 ```
 
-Замените путь; в Windows используйте `py -3` вместо `python`. Для текущего
-пользователя задайте `--scope global`. Установка нескольких агентов и dry-run
-описаны в [README](README.ru.md#установка).
+Замените путь и в Windows используйте `py -3` вместо `python`. Установка
+нескольких агентов и dry-run описаны в [README](README.ru.md#установка).
 
-В OMP `/prompt-optimizer status` показывает состояние расширения, а `/prompt-optimizer auto|preview|off` меняет режим только в текущей сессии. Пути загрузки и ограничения PREVIEW описаны в [руководстве OMP](adapters/omp/README.md). Для OpenCode используйте `--agents opencode`.
+В OMP `/prompt-optimizer status` показывает активные настройки, а `/prompt-optimizer auto|preview|off` меняет режим только в текущей сессии. Переход с прежней установки, удаление и ограничения PREVIEW описаны в [руководстве OMP](adapters/omp/README.md). Для OpenCode используйте `--agents opencode`.
 
 Для DeepSeek Harness (`dsh`) установите адаптер и запустите его из выбранного проекта:
 
