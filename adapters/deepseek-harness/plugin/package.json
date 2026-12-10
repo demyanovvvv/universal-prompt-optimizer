@@ -1,6 +1,6 @@
 {
   "name": "universal-prompt-optimizer",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "description": "Local, model-aware prompt shaping for coding agents. Routes exact model guidance, preserves intent, constraints, approval boundaries, and required checks, without a separate optimizer LLM call.",
   "license": "MIT",
   "type": "module",

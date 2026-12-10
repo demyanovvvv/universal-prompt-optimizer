@@ -2,12 +2,18 @@
 
 ## Unreleased
 
-- Register Prompt Optimizer in the OMP plugin manager with `omp plugin link ./adapters/omp`. The Python installer continues to support project and global standalone extensions.
+## 5.21 — 2026-12-11
+Release summary: v5.21 adds first-class OMP plugin-manager distribution, aligns native OMP and Pi runtime behavior, and strengthens evaluation integrity, adapter conformance, and release documentation.
+
+- Registered Prompt Optimizer in the OMP plugin manager with `omp plugin link ./adapters/omp`; the Python installer continues to support project and global standalone extensions.
 - Added opt-in OMP experiments for zero-addition AUTO PASS on precisely scoped read-only requests, shorter LIGHT and FULL guidance, and shared guidance across recognized models.
 - Added offline task-outcome fixtures and OMP hook coverage for prompt delivery, native system sections, and system prompt size.
 - Aligned model resolution across native adapters so exact IDs and aliases take priority over shortened fallbacks.
-- OpenCode reads each configuration layer once per settings resolution.
-- OMP and Pi reject stale PREVIEW dialog results after a turn or mode change, cancellation, or session shutdown. OMP session revival no longer consumes first-turn shaping.
+- OpenCode reads each configuration layer once per settings resolution; OMP and Pi reread configuration safely when content changes.
+- Added exact fixture-byte digests, provider retry handling, OMP package conformance, and runtime coverage for the new distribution path.
+- Refreshed English and Russian installation, compatibility, usage, and release documentation.
+
+Release: [v5.21.0](https://github.com/demyanovvvv/universal-prompt-optimizer/releases/tag/v5.21.0).
 
 ## 5.20 — 2026-11-29
 Release summary: v5.20 expands exact routing for recent GPT-6 and Gemini models, clarifies local-only prompt shaping and host approval boundaries, and refreshes installation and adapter documentation.

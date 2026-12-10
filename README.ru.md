@@ -1,4 +1,4 @@
-# Universal Prompt Optimizer v5.20
+# Universal Prompt Optimizer v5.21
 
 **Язык:** Русский · [English README](README.md)
 

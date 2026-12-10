@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "5.20",
+  "version": "5.21",
   "adapters": [
     {
       "id": "opencode",

@@ -43,7 +43,7 @@ export type ManualOptimizer = {
   cancelManualPrompt(ctx: RuntimeContext): void
 }
 const BASE_COMMON = `Preserve intent, exact literals, hard constraints, project rules, required verification and approval boundaries; do not invent requirements. Keep prompts as lean as the task/model permits. Native Reasoning First: no hidden-CoT requests or generic 'think step by step'. User instructions override this preflight.`
-const BASE_GATE = `Prompt Optimizer v5.20: apply the selected PASS/LIGHT/FULL gate. ${BASE_COMMON}`
+const BASE_GATE = `Prompt Optimizer v5.21: apply the selected PASS/LIGHT/FULL gate. ${BASE_COMMON}`
 const FULL_ELIGIBILITY = `genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work.`
 const FULL_DETAILS = `Build a concise brief from task-relevant context; include only useful objective, scope, constraints, approval, success, verification, and output details. For coding, use relevant repository state, affected interfaces, root-cause evidence, and validation. For refactors/migrations, preserve contracts and address dependencies, compatibility, rollout, and regression checks. For research, specify source quality, freshness, and evidence. Do not fill template fields mechanically.`
 const ADAPTIVE_GATE = `Adaptive quality gate: select before profile guidance. PASS when the request is already precise; keep it unchanged without a duplicate brief or profile shaping. LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. FULL only for ${FULL_ELIGIBILITY} If FULL is selected, use only task-relevant context and details that change execution.`

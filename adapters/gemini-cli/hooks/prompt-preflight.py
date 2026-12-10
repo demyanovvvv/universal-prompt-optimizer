@@ -336,7 +336,7 @@ else:
                        "LIGHT only for a missing high-value scope boundary, preserved behavior, hard constraint, output shape, approval boundary, or observable done criterion. "
                        "FULL only for genuinely complex, ambiguous, multi-part, long-horizon, multimodal, research, migration, or consequential work. "
                        "If FULL is selected, add only task-relevant details that change execution. ")
-base = "Prompt Optimizer v5.20. " + common + gate_instruction
+base = "Prompt Optimizer v5.21. " + common + gate_instruction
 
 # Prefer the exact model observed by BeforeModel in this session. Before the first
 # model call, use only explicit configuration visible to the hook. Never assume a
